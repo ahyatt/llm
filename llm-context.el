@@ -28,7 +28,7 @@ MAX-RESULT-SIZE is the largest we want this result to be at the end."
 Leaves the last set of tool results intact.
 
 Make sure every tool-result longer than MAX-RESULT-SIZE is turned into a
-buffer."
+stored value."
 
   (cl-loop for interaction in (butlast (llm-chat-prompt-interactions prompt))
            do
