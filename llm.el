@@ -5,7 +5,7 @@
 ;; Author: Andrew Hyatt <ahyatt@gmail.com>
 ;; Homepage: https://github.com/ahyatt/llm
 ;; Package-Requires: ((emacs "28.1") (plz "0.8") (plz-event-source "0.1.1") (plz-media-type "0.2.1") (compat "29.1"))
-;; Package-Version: 0.31.1
+;; Package-Version: 0.34.0
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; This program is free software; you can redistribute it and/or
@@ -197,6 +197,68 @@ multipart message."
                         (llm--image-to-media part)
                       part))
                   parts)))
+
+(cl-defstruct llm-question
+  "A base type for all questions.
+
+NAME is a symbol, and will be used as a key in the response alist.
+
+INSTRUCTIONS is a string instruction on how the question should be decided."
+  name instructions)
+
+(cl-defstruct (llm-question-choice (:include llm-question))
+  "A question to decide on.
+
+CHOICES in an alist of symbol and string description, enumerating the
+possible choices that will be evaluated."
+  choices)
+
+(cl-defstruct (llm-question-bool (:include llm-question))
+  "A question to decide on, with a boolean answer.
+
+TRUE-DESCRIPTION and FALSE-DESCRIPTION are descriptions of what true or
+false means; but the `instructions' slot can also be used for this same
+information.  These are optional in some APIs but not in all, so they
+should be considered required here."
+  true-description false-description)
+
+(cl-defstruct (llm-question-score (:include llm-question))
+  "A question to decide on, given ordered criteria (lowest to highest on
+some scale).
+
+SCALE is a list of strings that are ordered according to some criteria."
+  scale)
+
+(cl-defstruct llm-decision
+  "A base type for types of LLM decisions.
+
+CONFIDENCE is the confidence in the answer, which, for boolean
+questions is assumed the answer of it being true.  It is a floating
+point number between 0 and 1."
+  confidence)
+
+(cl-defstruct (llm-decision-choice (:include llm-decision))
+  "The choice decision information.
+
+CHOICE is a single value corresponding to one of the `criteria' keys in
+struct `llm-question-choice'.
+
+CHOICE-PROBABILITIES is an alist of the `criteria' keys in struct
+`llm-question-choice' to a floating point probability."
+  choice probabilities)
+
+(cl-defstruct (llm-decision-bool (:include llm-decision))
+  "The answer for boolean decisions.
+
+This has only the probability of the answer being true.")
+
+(cl-defstruct (llm-decision-score (:include llm-decision))
+  "The score decision information.
+
+The SCORE represents the index on the original ordinal input criteria,
+but is a floating point somewhere on the scale of 0 to one less than the
+length of the original `criteria' slot in `llm-question-score'."
+  score probabilities)
 
 (cl-defun llm--log (type &key provider prompt msg)
   "Log a MSG of TYPE, given PROVIDER, PROMPT, and MSG.
@@ -608,15 +670,18 @@ This possible values are only those things that are not the bare
 minimum of functionality to be included in this package, which is
 non-streaming chat:
 
-`streaming': the LLM can actually stream responses in the
-streaming call.  Calls to `llm-chat-streaming' will work
-regardless even if the LLM doesn't support streaming, it just
-won't have any partial responses, so basically just operates like
-`llm-chat-async'.
+`generation': the LLM supports chat APIs.
 
 `embeddings': the LLM can return vector embeddings of text.
 
 `embeddings-batch': the LLM can return many vector embeddings at the same time.
+
+`decisions': The LLM supports a decision API (for `llm-decide').
+
+`streaming': the LLM can actually stream responses in the streaming call
+for chat APIs.  Calls to `llm-chat-streaming' will work regardless even
+if the LLM doesn't support streaming, it just won't have any partial
+responses, so basically just operates like `llm-chat-async'.
 
 `tool-use': the LLM can call functions.
 
@@ -723,6 +788,124 @@ and a string message."
   "Issue a warning if the LLM is non-free."
   (when-let* ((info (llm-nonfree-message-info provider)))
     (llm--warn-on-nonfree (llm-name provider) info)))
+
+(cl-defgeneric llm-decide (provider questions state)
+  "Decide each element of QUESTIONS.
+
+PROVIDER is an llm provider object.
+
+QUESTIONS is a list of `llm-question' structs.
+
+STATE is a string that contains the information that will be used to
+make a decision.
+
+This will return an alist keyed by the name of each question, where the
+exact value is determined by the type of question.  A `llm-question-choice'
+question will return a `llm-decision-choice' struct.
+
+This is a fast call all the time, although there is always the chance of
+a slow call, especially with local providers that may need warming up.
+When it is fast, it usually is fast enough that the user may not notice
+a lag.")
+
+(cl-defmethod llm-decide :before (provider _ _)
+  "Issue a warning if the LLM is non-free."
+  (when-let* ((info (llm-nonfree-message-info provider)))
+    (llm--warn-on-nonfree (llm-name provider) info)))
+
+(cl-defmethod llm-decide ((_ (eql nil)) _ _)
+  "Catch trivial configuration mistake."
+  (signal 'llm-provider-unconfigured
+          '("LLM provider was nil.  Please set the provider in the application you are using")))
+
+(cl-defgeneric llm-decide-async (provider questions state success-callback error-callback)
+  "Decide each element of QUESTIONS.
+
+PROVIDER, QUESTIONS, and STATE are all the same as `llm-decide'.
+
+SUCCESS-CALLBACK is a single-argument callback that will be called with
+the result, an alist keyed by the name of each question.
+
+ERROR-CALLBACK is a two argument callback that is called with the error
+type and the error object (usually a message) in the result of an error.")
+
+(cl-defmethod llm-decide-async :before (provider _ _ _ _)
+  "Issue a warning if the LLM is non-free."
+  (when-let* ((info (llm-nonfree-message-info provider)))
+    (llm--warn-on-nonfree (llm-name provider) info)))
+
+(cl-defmethod llm-decide-async ((_ (eql nil)) _ _ _ _)
+  "Catch trivial configuration mistake."
+  (signal 'llm-provider-unconfigured
+          '("LLM provider was nil.  Please set the provider in the application you are using")))
+
+(cl-defun llm-decide-bool (provider question context &key target-threshold)
+  "Ask PROVIDER whether QUESTION is true, given CONTEXT.
+
+Wrapper for `llm-decide' bool decisions.
+
+If the confidence that QUESTION is true equals or exceeds
+TARGET-THRESHOLD (by default 0.7), return a non-nil value, otherwise,
+return nil.
+
+CONTEXT is a string."
+  (>= (llm-decision-bool-confidence
+       (alist-get 'question
+                  (llm-decide provider
+                              (list (make-llm-question-bool
+                                     :name 'question
+                                     :instructions question))
+                              context)))
+      (or target-threshold 0.7)))
+
+(cl-defun llm-decide-choice (provider instructions choices-alist context &key target-threshold)
+  "Ask PROVIDER to choose one of CHOICES, about the CONTEXT.
+
+INSTRUCTIONS is a string explaining how to make the choice.
+
+CHOICES-ALIST are an alist of symbols to an explanation of their
+meaning.  CONTEXT is the context that the choices will be judged
+against.  The model has to have confidence of TARGET-THRESHOLD or
+above (by default 0.7), and will be used to judge if the model is
+sufficiently confident in the choice.
+
+This returns either one of the symbols in the CHOICES-ALIST or nil, if
+the answer could not be determined with sufficient confidence."
+  (let* ((result (llm-decide
+                  provider
+                  (list (make-llm-question-choice
+                         :name 'choice
+                         :choices choices-alist
+                         :instructions instructions))
+                  context))
+         (choice-result (alist-get 'choice result)))
+    (when (>= (llm-decision-choice-confidence choice-result)
+              (or target-threshold 0.7))
+      (llm-decision-choice-choice choice-result))))
+
+(cl-defun llm-decide-score (provider instructions scale context &key target-threshold)
+  "Ask PROVIDER to choose a score on SCALE, given CONTEXT.
+
+INSTRUCTIONS is a string providing information on how to evaluate the
+scale against the context.
+
+SCALE is a list strings, which are ordinal and increasing
+categories (such as small, medium, large or low, medium, high).
+
+This returns a floating point number among the SCALE, whose value can be
+between 0 and the length of the scale minus 1, if the confidence meets
+or exceeds TARGET-THRESHOLD (by default 0.7).  Otherwise, return nil."
+  (let* ((result (llm-decide
+                  provider
+                  (list (make-llm-question-score
+                         :name 'score
+                         :instructions instructions
+                         :scale scale))
+                  context))
+         (score-result (alist-get 'score result)))
+    (when (>= (llm-decision-score-confidence score-result)
+              (or target-threshold 0.7))
+      (llm-decision-score-score score-result))))
 
 (cl-defgeneric llm-count-tokens (provider string)
   "Return the number of tokens in STRING from PROVIDER.
@@ -833,6 +1016,10 @@ This should only be used for logging or debugging."
  'llm-request-timeout "LLM request timed out" 'llm-request-error)
 (define-error
  'llm-request-authentication-error "LLM request authentication failed" 'llm-request-error)
+(define-error
+ 'llm-request-too-many-requests "Too many requests by client" 'llm-request-error)
+(define-error
+ 'llm-request-service-unavailable "LLM provider is unavailable" 'llm-request-error)
 (define-error
  'llm-request-bad-request "LLM request was invalid" 'llm-request-error)
 (define-error

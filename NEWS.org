@@ -1,3 +1,21 @@
+* Version 0.34.1
+- Add Gemini 4 Argon, and Muse Wonder and Muse Glimmer
+- Let errors in the async tool callback propagate
+- Add output tokens when streaming for Open AI compatible calls, if available
+* Version 0.34.0
+- Simplify error handling by never calling the error callback when tool calling, but instead auto-populating responses
+* Version 0.33.1
+- Add Claude Haiku 5.5, fix update for Claude default model to be Sonnet 5.5
+- Add Chat GPT 6.1 Sol, make it default Open AI model
+- Fix OpenRouter error type not getting populated
+- Add decisions for OpenAI
+* Version 0.33.0
+- Add =llm-decide=, a way to get fast decisions
+- Add new error subtypes =llm-request-too-many-requests= and =llm-request-service-unavailable= and ensure that async callbacks always get a correct error type, instead of just =error=.
+- Add Claude Opus 5.5 and Sonnet 5.5, and make Sonnet 5.5 the default Claude model.
+* Version 0.32.2
+- Add Muse Spark and Muse Spark Contributor models (usable as Open AI compatible model, or with OpenRouter), and add GPT 6 Sol and Luna
+- Set default Open AI model to GPT 6 Sol
 * Version 0.32.1
 - Added tool IDs to Ollama streaming for better context-keeping, by [[https://github.com/yibie][yibie]]
 - Add GPT 6.0 Astra, Gemini 3.8 Flash (now the default)

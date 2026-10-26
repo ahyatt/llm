@@ -68,6 +68,9 @@ effect.  New values will have an effect, however."
   default-chat-temperature default-chat-max-tokens
   default-chat-non-standard-params)
 
+(cl-defstruct (llm-standard-decide-provider (:include llm-standard-provider))
+  "A struct for indicating a provider that implements decisions.")
+
 (cl-defstruct (llm-standard-full-provider (:include llm-standard-chat-provider))
   "A struct for providers that implements chat and embeddings.")
 
@@ -158,6 +161,20 @@ Return nil for the standard timeout.")
 (cl-defmethod llm-provider-chat-timeout ((_ llm-standard-provider))
   "By default, the standard provider has the standard timeout."
   nil)
+
+;; Methods for decisions
+
+(cl-defgeneric llm-provider-decide-url (provider)
+  "Return the URL for decisions for the PROVIDER.")
+
+(cl-defgeneric llm-provider-decide-request (provider questions state)
+  "Return the request for the PROVIDER for QUESTIONS and STATE.")
+
+(cl-defgeneric llm-provider-decide-extract-error (provider response)
+  "Return an error message from RESPONSE for the PROVIDER.")
+
+(cl-defgeneric llm-provider-decide-extract-result (provider response)
+  "Return the result from RESPONSE for the PROVIDER.")
 
 (defun llm-alist-p (v)
   "Return non-nil if V is an alist."
@@ -298,7 +315,7 @@ return a list of `llm-chat-prompt-tool-use' structs.")
                    :headers (llm-provider-headers provider)
                    :data (llm-provider-embedding-request provider string))))
     (if-let* ((err-msg (llm-provider-embedding-extract-error provider response)))
-        (error err-msg)
+        (signal 'llm-error (list err-msg))
       (llm-provider-embedding-extract-result provider response))))
 
 (cl-defmethod llm-embedding-async ((provider llm-standard-full-provider) string vector-callback error-callback)
@@ -311,14 +328,14 @@ return a list of `llm-chat-prompt-tool-use' structs.")
      :on-success (lambda (data)
                    (if-let* ((err-msg (llm-provider-embedding-extract-error provider data)))
                        (llm-provider-utils-callback-in-buffer
-                        buf error-callback 'error
+                        buf error-callback 'llm-error
                         err-msg)
                      (llm-provider-utils-callback-in-buffer
                       buf vector-callback
                       (llm-provider-embedding-extract-result provider data))))
-     :on-error (lambda (_ data)
+     :on-error (lambda (type data)
                  (llm-provider-utils-callback-in-buffer
-                  buf error-callback 'error
+                  buf error-callback type
                   (if (stringp data)
                       data
                     (or (llm-provider-embedding-extract-error
@@ -333,7 +350,7 @@ return a list of `llm-chat-prompt-tool-use' structs.")
                    :headers (llm-provider-headers provider)
                    :data (llm-provider-batch-embeddings-request provider string-list))))
     (if-let* ((err-msg (llm-provider-embedding-extract-error provider response)))
-        (error err-msg)
+        (signal 'llm-request-error (list err-msg))
       (llm-provider-batch-embeddings-extract-result provider response))))
 
 (cl-defmethod llm-batch-embeddings-async ((provider llm-standard-full-provider) string-list vector-callback error-callback)
@@ -346,14 +363,14 @@ return a list of `llm-chat-prompt-tool-use' structs.")
      :on-success (lambda (data)
                    (if-let* ((err-msg (llm-provider-embedding-extract-error provider data)))
                        (llm-provider-utils-callback-in-buffer
-                        buf error-callback 'error
+                        buf error-callback 'llm-error
                         err-msg)
                      (llm-provider-utils-callback-in-buffer
                       buf vector-callback
                       (llm-provider-batch-embeddings-extract-result provider data))))
-     :on-error (lambda (_ data)
+     :on-error (lambda (type data)
                  (llm-provider-utils-callback-in-buffer
-                  buf error-callback 'error
+                  buf error-callback type
                   (if (stringp data)
                       data
                     (or (llm-provider-embedding-extract-error
@@ -384,15 +401,13 @@ return a list of `llm-chat-prompt-tool-use' structs.")
                                         :data (llm-provider-chat-request provider prompt nil)))
         (final-result nil))
     (if-let* ((err-msg (llm-provider-chat-extract-error provider response)))
-        (error err-msg)
+        (signal 'llm-request-error (list err-msg))
       (llm-provider-utils-process-result provider prompt
                                          (llm-provider-utils-extract-all
                                           provider response)
                                          multi-output
                                          (lambda (result)
-                                           (setq final-result result))
-                                         (lambda (type msg)
-                                           (signal type msg))))
+                                           (setq final-result result))))
     ;; In most cases, final-result will be available immediately.  However, when
     ;; executing tools, we need to wait for their callbacks, and only after
     ;; those are called with this be ready.
@@ -414,7 +429,7 @@ return a list of `llm-chat-prompt-tool-use' structs.")
                                           (generate-new-buffer " *llm-temp*" t))
                      (if-let* ((err-msg (llm-provider-chat-extract-error provider data)))
                          (llm-provider-utils-callback-in-buffer
-                          buf error-callback 'error
+                          buf error-callback 'llm-error
                           err-msg)
                        (llm-provider-utils-process-result
                         provider prompt
@@ -422,13 +437,10 @@ return a list of `llm-chat-prompt-tool-use' structs.")
                         multi-output
                         (lambda (result)
                           (llm-provider-utils-callback-in-buffer
-                           buf success-callback result))
-                        (lambda (type msg)
-                          (llm-provider-utils-callback-in-buffer
-                           buf error-callback type msg))))))
-     :on-error (lambda (_ data)
+                           buf success-callback result))))))
+     :on-error (lambda (type data)
                  (llm-provider-utils-callback-in-buffer
-                  buf error-callback 'error
+                  buf error-callback type
                   (if (stringp data)
                       data
                     (or (llm-provider-chat-extract-error
@@ -496,7 +508,7 @@ Any strings will be concatenated, integers will be added, etc."
                          buf partial-callback callback-val))))
                   (lambda (err)
                     (llm-provider-utils-callback-in-buffer
-                     buf error-callback 'error
+                     buf error-callback 'llm-error
                      err)))
      :on-success
      (lambda (_)
@@ -514,16 +526,47 @@ Any strings will be concatenated, integers will be added, etc."
                             provider tool-uses-raw))))
           multi-output
           (lambda (result)
-            (llm-provider-utils-callback-in-buffer buf response-callback result))
-          (lambda (type msg)
-            (llm-provider-utils-callback-in-buffer buf error-callback type msg)))))
-     :on-error (lambda (_ data)
+            (llm-provider-utils-callback-in-buffer buf response-callback result)))))
+     :on-error (lambda (type data)
                  (llm-provider-utils-callback-in-buffer
-                  buf error-callback 'error
+                  buf error-callback type
                   (if (stringp data)
                       data
                     (or (llm-provider-chat-extract-error
                          provider data)
+                        "Unknown error")))))))
+
+(cl-defmethod llm-decide ((provider llm-standard-decide-provider) questions state)
+  (llm-provider-request-prelude provider)
+  (let ((response (llm-request-plz-sync (llm-provider-decide-url provider)
+                                        :headers (llm-provider-headers provider)
+                                        :data (llm-provider-decide-request provider questions state))))
+    (if-let* ((err-msg (llm-provider-decide-extract-error provider response)))
+        (signal 'llm-request-error (list err-msg))
+      (llm-provider-decide-extract-result provider response))))
+
+(cl-defmethod llm-decide-async ((provider llm-standard-decide-provider) questions state
+                                result-callback error-callback)
+  (llm-provider-request-prelude provider)
+  (let ((buf (current-buffer)))
+    (llm-request-plz-async
+     (llm-provider-decide-url provider)
+     :headers (llm-provider-headers provider)
+     :data (llm-provider-decide-request provider questions state)
+     :on-success (lambda (data)
+                   (with-current-buffer (if (buffer-live-p buf)
+                                            buf
+                                          (generate-new-buffer " *llm-temp*" t))
+                     (if-let* ((err-msg (llm-provider-decide-extract-error provider data)))
+                         (llm-provider-utils-callback-in-buffer
+                          buf error-callback 'llm-error err-msg)
+                       (llm-provider-utils-callback-in-buffer
+                        buf result-callback (llm-provider-decide-extract-result provider data)))))
+     :on-error (lambda (type data)
+                 (llm-provider-utils-callback-in-buffer
+                  buf error-callback type
+                  (if (stringp data) data
+                    (or (llm-provider-decide-extract-error provider data)
                         "Unknown error")))))))
 
 (defun llm-provider-utils-get-system-prompt (prompt &optional example-prelude)
@@ -820,8 +863,7 @@ ROLE will be `assistant' by default, but can be passed in for other roles."
                                       tool-results)
                        :multi-turn-plist multi-turn)))))
 
-(defun llm-provider-utils-process-result (provider prompt partial-result multi-output success-callback
-                                                   error-callback)
+(defun llm-provider-utils-process-result (provider prompt partial-result multi-output success-callback)
   "Process the RESPONSE from the provider for PROMPT.
 This execute function calls if there are any, does any result
 appending to the prompt, and returns an appropriate response for
@@ -835,9 +877,7 @@ MULTI-OUTPUT is true if multiple outputs are expected to be passed to
 SUCCESS-CALLBACK.
 
 SUCCESS-CALLBACK is the callback that will be run when all functions
-complete.
-
-ERROR-CALLBACK is the callback that will be run on error."
+complete."
   (when (and (plist-get partial-result :text)
              (> (length (plist-get partial-result :text)) 0))
     (llm-provider-append-to-prompt provider prompt (plist-get partial-result :text)
@@ -848,7 +888,7 @@ ERROR-CALLBACK is the callback that will be run on error."
       ;; will be done inside `llm-provider-utils-execute-tool-uses'.
       (llm-provider-utils-execute-tool-uses
        provider prompt tool-uses multi-output
-       partial-result success-callback error-callback)
+       partial-result success-callback)
     (funcall success-callback
              (if multi-output (llm-provider-utils--sanitize-result partial-result)
                (plist-get partial-result :text)))))
@@ -927,8 +967,7 @@ This will convert all :json-false and :false values to FALSE-VAL."
     cleaned))
 
 (defun llm-provider-utils-execute-tool-uses (provider prompt tool-uses multi-output
-                                                      partial-result success-callback
-                                                      error-callback)
+                                                      partial-result success-callback)
   "Execute TOOL-USES, a list of `llm-provider-utils-tool-use'.
 
 A response suitable for returning to the client will be returned.
@@ -951,15 +990,11 @@ function has returned results."
   (let (results
         tool-use-and-results
         failed
-        failed-results  ;; Similar to results but for errors, for populating in prompt.
-        callback-executed
-        (successes 0))
+        callback-executed)
     (cl-flet* ((maybe-call-success ()
-                 (when (and (= (+ (length results) (length failed)) (length tool-uses))
-                            (> (length results) 0))
+                 (when (= (length results) (length tool-uses))
                    (llm-provider-utils-populate-tool-uses
-                    provider prompt
-                    (append results failed-results))
+                    provider prompt results)
                    (funcall success-callback
                             (if multi-output
                                 (llm-provider-utils-final-multi-output-result
@@ -1001,7 +1036,7 @@ function has returned results."
                                                                            :tool name
                                                                            :arg arg))))
                                                     nil))))))
-              (end-func (when (and tool tool-uses)
+              (end-func (when tool-uses
                           (lambda (result)
                             (llm--log
                              'api-funcall
@@ -1031,29 +1066,60 @@ function has returned results."
          (if failure
              (progn
                (push failure failed)
-               (push (cons tool-use
-                           (format "Error %s calling tool: %s"
-                                   (car failure)
-                                   (cdr failure))) failed-results))
-           (incf successes)
-           (if (llm-tool-async tool)
-               (apply (llm-tool-function tool)
-                      (append (list end-func) call-args))
-             (funcall end-func (apply (llm-tool-function tool)
-                                      (llm-provider-utils--normalize-args call-args)))))))
+               ;; We have a failure, but a failure in a tool call should look
+               ;; like a success that has a string error.  This is because tool
+               ;; calls need to proceed, and send back the result to the
+               ;; provider.  Otherwise, we're left with a broken state that's
+               ;; hard to recover from.
+               (funcall end-func
+                        (pcase (car failure)
+                          ('llm-tool-unknown-tool "Unknown tool")
+                          ('llm-tool-unknown-argument (format
+                                                       "Unknown argument: %s"
+                                                       (plist-get (cdr failure)
+                                                                  :arg)))
+                          ('llm-tool-missing-argument (format
+                                                       "Missing required argument: %s"
+                                                       (plist-get
+                                                        (plist-get (cdr failure)
+                                                                   :arg)
+                                                        :name)))
+                          (_ "Malformed tool call"))))
+           (let* (call-finished
+                  (apply-result (condition-case err
+                                    (apply (llm-tool-function tool)
+                                           (append
+                                            (when (llm-tool-async tool)
+                                              ;; The callback should mark the
+                                              ;; call finished, because only
+                                              ;; after that, we shouldn't return
+                                              ;; errors.
+                                              (list (lambda (result)
+                                                      (setq call-finished t)
+                                                      (funcall end-func result))))
+                                            (llm-provider-utils--normalize-args call-args)))
+                                  (error (if call-finished
+                                             (signal (car err) (cdr err))
+                                           ;; The call didn't finished, we're
+                                           ;; still in the tool call, so this
+                                           ;; should be an error reported as the
+                                           ;; result, not re-raised.
+                                           (push (cons 'llm-tool-call-error (list :tool name :error err)) failed)
+                                           (let ((err-str (format "Tool call error: %s" err)))
+                                             ;; If we are async, we assume that there
+                                             ;; was an issue in the function so
+                                             ;; therefore the callback won't be
+                                             ;; called, so we have to call it here.
+                                             (if (llm-tool-async tool)
+                                                 (funcall end-func err-str)
+                                               err-str)))))))
+             (unless (llm-tool-async tool)
+               (funcall end-func apply-result))))))
 
       ;; We may have failed at the end, meaning we never realized we had to
       ;; execute the success callback. Let's give ourselves a chance to do that
       ;; now.
-      (unless callback-executed (maybe-call-success))
-      ;; Nothing was callable, and something failed, so we call the error
-      ;; callback. We may have several errors, but we'll just report the last
-      ;; one.
-      (when (and (= 0 successes) failed)
-        (llm-provider-utils-populate-tool-uses
-         provider prompt
-         failed-results)
-        (funcall error-callback (caar failed) (cdar failed))))))
+      (unless callback-executed (maybe-call-success)))))
 
 ;; This is a useful method for getting out of the request buffer when it's time
 ;; to make callbacks.

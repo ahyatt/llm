@@ -48,10 +48,25 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
   (list
    ;; https://platform.openai.com/docs/models
    (make-llm-model
+    :name "GPT-6.1 Sol" :symbol 'gpt-6-1-sol
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1050000
+    :regex (rx (seq "gpt-6\\.1-sol")))
+   (make-llm-model
     :name "GPT-6 Astra" :symbol 'gpt-6-astra
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
     :regex (rx (seq "gpt-6-astra")))
+   (make-llm-model
+    :name "GPT-6 Sol" :symbol 'gpt-6-sol
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1050000
+    :regex (rx (seq "gpt-6-sol")))
+   (make-llm-model
+    :name "GPT-6 Luna" :symbol 'gpt-6-luna
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1050000
+    :regex "gpt-6-luna")
    (make-llm-model
     :name "GPT-5.6 Sol" :symbol 'gpt-5-6-sol
     :capabilities '(generation tool-use image-input json-response reasoning)
@@ -171,6 +186,21 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :regex "text-embedding-ada-002")
    ;; https://docs.anthropic.com/en/docs/about-claude/models
    (make-llm-model
+    :name "Claude 5.5 Opus" :symbol 'claude-opus-5-5
+    :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
+    :context-length 1000000
+    :regex "claude-opus-5-5")
+   (make-llm-model
+    :name "Claude 5.5 Sonnet" :symbol 'claude-sonnet-5-5
+    :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
+    :context-length 1000000
+    :regex "claude-sonnet-5-5")
+   (make-llm-model
+    :name "Claude 5.5 Haiku" :symbol 'claude-haiku-5-5
+    :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
+    :context-length 100000
+    :regex "claude-haiku-5-5")
+   (make-llm-model
     :name "Claude 5 Fable" :symbol 'claude-5-fable
     :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
     :context-length 1000000
@@ -221,6 +251,12 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :context-length 200000
     :regex "claude-opus-4-5")
    ;; https://ai.google.dev/gemini-api/docs/models/gemini
+   (make-llm-model
+    :name "Gemini 4 Argon" :symbol 'gemini-4-argon
+    :capabilities '(generation tool-use image-input audio-input video-input json-response
+                               pdf-input caching reasoning)
+    :context-length 1048576
+    :regex "gemini-4-argon")
    (make-llm-model
     :name "Gemini 3.8 Flash" :symbol 'gemini-3-8-flash
     :capabilities '(generation tool-use image-input audio-input video-input json-response
@@ -302,7 +338,27 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :capabilities '(embedding)
     :context-length 2048
     :regex "embedding-001")
-   ;; https://ollama.com/library?sort=popular
+   (make-llm-model
+    :name "Muse Wonder" :symbol 'muse-wonder
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1048576
+    :regex "muse-wonder-[0-9.]+")
+   (make-llm-model
+    :name "Muse Glimmer" :symbol 'muse-glimmer
+    ;; Apache 2.0 License
+    :capabilities '(generation tool-use image-input json-response reasoning free-software)
+    :context-length 131000
+    :regex "muse-glimmer")
+   (make-llm-model
+    :name "Muse Spark Contributor" :symbol 'muse-spark-contributor
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1000000
+    :regex "muse-spark.*contributor")
+   (make-llm-model
+    :name "Muse Spark" :symbol 'muse-spark
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1000000
+    :regex "muse-spark-[0-9.]+")
    (make-llm-model
     :name "Llama 3.3" :symbol 'llama-3.3
     :capabilities '(generation tool-use)

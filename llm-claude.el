@@ -39,11 +39,11 @@
                                    default-chat-max-tokens
                                    default-chat-non-standard-params
                                    ((:key raw-key))
-                                   (chat-model "claude-sonnet-5")
+                                   (chat-model "claude-sonnet-5-5")
                                    &aux
                                    (key (llm-provider-utils--wrap-key raw-key)))))
   (key nil :read-only t)
-  (chat-model "claude-sonnet-4-6" :read-only t))
+  (chat-model "claude-sonnet-5-5" :read-only t))
 
 (cl-defmethod llm-nonfree-message-info ((_ llm-claude))
   "Return Claude's nonfree ToS."
