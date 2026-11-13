@@ -1,5 +1,9 @@
 ;; -*- lexical-binding: t; -*-
 
+(defconst llm-context-max-result-size
+  500
+  "Size, in characters, of the part of tool call results we keep.")
+
 (defun llm-context-result-id (tool-result)
   "Return a unique ID for `TOOL-RESULT' based on the values."
   (or (llm-chat-prompt-tool-result-call-id tool-result)
@@ -33,13 +37,24 @@ stored value."
   (cl-loop for interaction in (butlast (llm-chat-prompt-interactions prompt))
            do
            (cl-loop for tool-result in (llm-chat-prompt-interaction-tool-results interaction)
+                    do
                     (if (> (length (llm-chat-prompt-tool-result-result tool-result))
                            max-result-size)
-                        (let ((to-store (llm-context-shorten-result tool-result)))
+                        (let ((to-store (llm-context-shorten-result tool-result max-result-size)))
                           (puthash (llm-context-key (car to-store))
                                    (cdr to-store)
                                    (llm-chat-prompt-storage-kv prompt)))
                       tool-result))))
+
+(defun llm-context-shorten-hook (prompt)
+  "Hook to run to make PROMPT have shortened result, with a retrieval tool."
+  (setf (llm-chat-prompt-tools prompt)
+        (seq-uniq (cons (llm-context-retrieve-tool prompt)
+                        (llm-chat-prompt-tools prompt))
+                  (lambda (a b)
+                    (equal (plist-get a :name)
+                           (plist-get b :name)))))
+  (llm-context-shorten prompt llm-context-max-result-size))
 
 (defun llm-context-retrieve-tool (prompt)
   "Make the LLM context retrieval tool using PROMPT for storage."
