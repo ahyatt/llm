@@ -514,6 +514,11 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :context-length 1000000
     :regex "nemotron-3-ultra")
    (make-llm-model
+    :name "Qwen 4" :symbol 'qwen-4
+    :capabilities '(generation tool-use json-response free-software image-input reasoning) ;; Apache 2 license
+    :context-length 1000000
+    :regex "qwen-?4")
+   (make-llm-model
     :name "Qwen 3.8" :symbol 'qwen-3.8
     :capabilities '(generation tool-use json-response free-software image-input reasoning) ;; Apache 2 license
     :context-length 1000000

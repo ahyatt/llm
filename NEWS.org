@@ -3,6 +3,7 @@
 - Fix model recognition issues, by [[https://github.com/Tekki][Tekki]]
 - Add Gemini 4 Carbon, Hydrogen, and Neon, and set Hydrogen to be the default model
 - Fix reasoning specification with a range of Gemini models
+- Add Qwen 4
 * Version 0.34.1
 - Add Gemini 4 Argon, and Muse Wonder and Muse Glimmer
 - Let errors in the async tool callback propagate
