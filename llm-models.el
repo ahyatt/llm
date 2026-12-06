@@ -51,17 +51,17 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :name "GPT-6.1 Sol" :symbol 'gpt-6-1-sol
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
-    :regex (rx (seq "gpt-6\\.1-sol")))
+    :regex "gpt-6\\.1-sol")
    (make-llm-model
     :name "GPT-6 Astra" :symbol 'gpt-6-astra
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
-    :regex (rx (seq "gpt-6-astra")))
+    :regex "gpt-6-astra")
    (make-llm-model
     :name "GPT-6 Sol" :symbol 'gpt-6-sol
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
-    :regex (rx (seq "gpt-6-sol")))
+    :regex "gpt-6-sol")
    (make-llm-model
     :name "GPT-6 Luna" :symbol 'gpt-6-luna
     :capabilities '(generation tool-use image-input json-response reasoning)
@@ -71,27 +71,27 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :name "GPT-5.6 Sol" :symbol 'gpt-5-6-sol
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1000000
-    :regex (rx (seq "gpt-5\\.6-sol")))
+    :regex "gpt-5\\.6-sol")
    (make-llm-model
     :name "GPT-5.6 Terra" :symbol 'gpt-5-6-terra
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1000000
-    :regex (rx (seq "gpt-5\\.6-terra" (or string-end (seq (or "-" ".") (+ digit))))))
+    :regex "gpt-5\\.6-terra")
    (make-llm-model
     :name "GPT-5.6 Luna" :symbol 'gpt-5-6-luna
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1000000
-    :regex (rx (seq "gpt-5\\.6-luna" (or string-end (seq (or "-" ".") (+ digit))))))
+    :regex "gpt-5\\.6-luna")
    (make-llm-model
     :name "GPT-5.5" :symbol 'gpt-5-5
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1000000
-    :regex (rx (seq "gpt-5\\.5" (or string-end (seq (or "-" ".") (+ digit))))))
+    :regex "gpt-5\\.5")
    (make-llm-model
     :name "GPT-5.4" :symbol 'gpt-5-4
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1000000
-    :regex (rx (seq "gpt-5\\.4" (or string-end (seq (or "-" ".") (+ digit))))))
+    :regex "gpt-5\\.4")
    (make-llm-model
     :name "GPT-5 Chat" :symbol 'gpt-5-chat
     :capabilities '(generation tool-use image-input json-response reasoning)
@@ -101,7 +101,7 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :name "GPT-5" :symbol 'gpt-5
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 400000
-    :regex (rx (seq "gpt-5" (or string-end (seq (or "-" ".") (+ digit))))))
+    :regex "gpt-5\\(?:\\.[1-3]\\)?\\(?:-[-0-9]\\{10\\}\\)?$")
    (make-llm-model
     :name "GPT-5 Nano" :symbol 'gpt-5-nano
     :capabilities '(generation tool-use image-input json-response reasoning)
@@ -251,6 +251,24 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :context-length 200000
     :regex "claude-opus-4-5")
    ;; https://ai.google.dev/gemini-api/docs/models/gemini
+   (make-llm-model
+    :name "Gemini 4 Neon" :symbol 'gemini-4-neon
+    :capabilities '(generation tool-use image-input audio-input video-input json-response
+                               pdf-input caching reasoning)
+    :context-length 1048576
+    :regex "gemini-4-neon")
+   (make-llm-model
+    :name "Gemini 4 Hydrogen" :symbol 'gemini-4-hydrogen
+    :capabilities '(generation tool-use image-input audio-input video-input json-response
+                               pdf-input caching reasoning)
+    :context-length 1048576
+    :regex "gemini-4-hydrogen")
+   (make-llm-model
+    :name "Gemini 4 Carbon" :symbol 'gemini-4-carbon
+    :capabilities '(generation tool-use image-input audio-input video-input json-response
+                               pdf-input caching reasoning)
+    :context-length 1048576
+    :regex "gemini-4-carbon")
    (make-llm-model
     :name "Gemini 4 Argon" :symbol 'gemini-4-argon
     :capabilities '(generation tool-use image-input audio-input video-input json-response
@@ -495,6 +513,11 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :capabilities '(generation tool-use json-response free-software image-input audio-input reasoning)  ;; Apache license
     :context-length 1000000
     :regex "nemotron-3-ultra")
+   (make-llm-model
+    :name "Qwen 4" :symbol 'qwen-4
+    :capabilities '(generation tool-use json-response free-software image-input reasoning) ;; Apache 2 license
+    :context-length 1000000
+    :regex "qwen-?4")
    (make-llm-model
     :name "Qwen 3.8" :symbol 'qwen-3.8
     :capabilities '(generation tool-use json-response free-software image-input reasoning) ;; Apache 2 license

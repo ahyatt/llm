@@ -5,7 +5,7 @@
 ;; Author: Andrew Hyatt <ahyatt@gmail.com>
 ;; Homepage: https://github.com/ahyatt/llm
 ;; Package-Requires: ((emacs "28.1") (plz "0.8") (plz-event-source "0.1.1") (plz-media-type "0.2.1") (compat "29.1"))
-;; Package-Version: 0.34.0
+;; Package-Version: 0.34.2
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;
 ;; This program is free software; you can redistribute it and/or
@@ -87,7 +87,7 @@ Not all providers can force a particular tool use."
 
 (cl-defstruct llm-chat-prompt-interaction
   "This defines a single interaction given as part of a chat prompt.
-ROLE can a symbol, of either `user', `assistant', or `tool-results'.
+ROLE can be a symbol, of either `user', `assistant', or `tool-results'.
 
 CONTENT is the content of the interaction.  It should be either
 string, an `llm-multipart' object or a list of function calls.
@@ -239,8 +239,7 @@ point number between 0 and 1."
 
 (cl-defstruct (llm-decision-choice (:include llm-decision))
   "The choice decision information.
-
-CHOICE is a single value corresponding to one of the `criteria' keys in
+CHOICE is a single value corresponding to one of the `choices' in
 struct `llm-question-choice'.
 
 CHOICE-PROBABILITIES is an alist of the `criteria' keys in struct

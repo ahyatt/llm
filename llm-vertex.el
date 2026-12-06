@@ -41,7 +41,7 @@ If the binary is not in the PATH, the full path must be specified."
   :type 'file
   :group 'llm-vertex)
 
-(defcustom llm-vertex-gcloud-region "us-central1"
+(defcustom llm-vertex-gcloud-region "global"
   "The gcloud region to use to connect to Vertex AI."
   :type 'string
   :group 'llm-vertex)
@@ -59,7 +59,7 @@ and there is no default.  The maximum value possible here is 2049."
   :type 'integer
   :group 'llm-vertex)
 
-(defcustom llm-vertex-default-chat-model "gemini-2.5-pro"
+(defcustom llm-vertex-default-chat-model "gemini-4-hydrogen"
   "The default model to ask for.
 This should almost certainly be a chat model, other models are
 for more specialized uses."
@@ -113,10 +113,15 @@ information than standard tool use."
       ;; the user is using multibyte strings.
       (setf (llm-vertex-key provider) (encode-coding-string result 'utf-8)))
     (setf (llm-vertex-key-gentime provider) (current-time))))
+(defun llm-vertex--domain ()
+  "Return the domain of the `llm-vertex' endpoint."
+  (if (equal "global" llm-vertex-gcloud-region)
+      "aiplatform.googleapis.com"
+    (format "%s-aiplatform.googleapis.com" llm-vertex-gcloud-region)))
 
 (cl-defmethod llm-provider-embedding-url ((provider llm-vertex) &optional _)
-  (format "https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:predict"
-          llm-vertex-gcloud-region
+  (format "https://%s/v1/projects/%s/locations/%s/publishers/google/models/%s:predict"
+          (llm-vertex--domain)
           (llm-vertex-project provider)
           llm-vertex-gcloud-region
           (or (llm-vertex-embedding-model provider) "textembedding-gecko")))
@@ -124,12 +129,9 @@ information than standard tool use."
 (cl-defmethod llm-provider-embedding-extract-result ((_ llm-vertex) response)
   (assoc-default 'values (assoc-default 'embeddings (aref (assoc-default 'predictions response) 0))))
 
-(cl-defmethod llm-provider-embedding-extract-error ((provider llm-google) err-response)
-  (llm-provider-chat-extract-error provider err-response))
-
-(cl-defmethod llm-provider-chat-extract-error ((provider llm-google) err-response)
+(defun llm-google--extract-error (err-response)
   (if (vectorp err-response)
-      (llm-provider-chat-extract-error provider (aref err-response 0))
+      (llm-google--extract-error (aref err-response 0))
     (if-let* ((err (assoc-default 'error err-response)))
         (format "Problem calling GCloud Vertex AI: status: %s message: %s"
                 (assoc-default 'code err)
@@ -142,11 +144,20 @@ information than standard tool use."
             (format "Could not finish due to detected Gemini safety violations: %s"
                     (assoc-default 'safetyRatings (aref candidates 0))))))))
 
+(cl-defmethod llm-provider-embedding-extract-error ((provider llm-google) err-response)
+  (llm-provider-chat-extract-error provider err-response))
+
+(cl-defmethod llm-provider-chat-extract-error ((_ llm-google) err-response)
+  (llm-google--extract-error err-response))
+
 (cl-defmethod llm-provider-embedding-request ((_ llm-vertex) string)
   `(:instances [(:content ,string)]))
 
+(defun llm-vertex--auth-headers (key)
+  `(("Authorization" . ,(format "Bearer %s" key))))
+
 (cl-defmethod llm-provider-headers ((provider llm-vertex))
-  `(("Authorization" . ,(format "Bearer %s" (llm-vertex-key provider)))))
+  (llm-vertex--auth-headers (llm-vertex-key provider)))
 
 (cl-defmethod llm-provider-chat-extract-result ((provider llm-google) response)
   (pcase (type-of response)
@@ -313,6 +324,12 @@ information than standard tool use."
                                            (llm-model-symbol model)
                                          'unknown))))
 
+(defconst llm-vertex-models-without-low-support
+  '(gemini-3-pro gemini-3-1-flash-lite))
+
+(defconst llm-vertex-models-needing-reasoning-budget
+  '(gemini-2.5-pro gemini-2.5-flash gemini-2.5-flash-lite))
+
 (defun llm-vertex--supports-temperature (model)
   "Return non-nil if MODEL symbol supports temperature parameter."
   (not (member model '(gemini-3-5-flash-lite
@@ -342,32 +359,32 @@ which is necessary to properly set some paremeters."
     (let* (thinking-plist
            (model-data (llm-models-by-symbol model)))
       (when (and model-data (member 'reasoning (llm-model-capabilities model-data)))
-        (setq thinking-plist '(:includeThoughts t))
+        (setq thinking-plist (list :includeThoughts t))
         (when-let* ((budget (llm-chat-prompt-reasoning prompt))
                     (max-budget (if (eq model 'gemini-2.5-pro) 32768 24576)))
           (if (and (or (eq model 'gemini-2.5-pro)
                        (eq model 'gemini-3-pro))
                    (eq budget 'none))
               (display-warning 'llm :warning "Cannot turn off reasoning in selected model, ignoring reasoning setting")
-            (if (string-match "3-" (symbol-name model))
+            (if (member model llm-vertex-models-needing-reasoning-budget)
                 (setq thinking-plist (plist-put thinking-plist
-                                                :thinking_level
+                                                :thinkingBudget
                                                 (pcase budget
-                                                  ;; Gemini 3.1 Pro cannot turn off thinking.
-                                                  ;; See https://ai.google.dev/gemini-api/docs/thinking#set-budget
-                                                  ('none (if (eq model 'gemini-3-1-pro)
-                                                             "low" "minimal"))
-                                                  ('light "low")
-                                                  ;; Medium is currently not supported, coming soon.
-                                                  ('medium "high")
-                                                  ('maximum "high"))))
+                                                  ('none 0)
+                                                  ('light 1024)
+                                                  ('medium (/ max-budget 2))
+                                                  ('maximum max-budget))))
               (setq thinking-plist (plist-put thinking-plist
-                                              :thinkingBudget
+                                              :thinking_level
                                               (pcase budget
-                                                ('none 0)
-                                                ('light 1024)
-                                                ('medium (/ max-budget 2))
-                                                ('maximum max-budget))))))))
+                                                ;; Gemini 3.1 Pro cannot turn off thinking.
+                                                ;; See https://ai.google.dev/gemini-api/docs/thinking#set-budget
+                                                ('none (if (member model llm-vertex-models-without-low-support)
+                                                           "minimal" "low"))
+                                                ('light "low")
+                                                ;; Medium is currently not supported, coming soon.
+                                                ('medium "high")
+                                                ('maximum "high"))))))))
       (when thinking-plist
         (setq params-plist (plist-put params-plist :thinkingConfig thinking-plist))))
     (when params-plist
@@ -382,7 +399,7 @@ which is necessary to properly set some paremeters."
         (plz-media-type:application/json-array
          :handler
          (lambda (element)
-           (when-let* ((err-response (llm-provider-chat-extract-error provider element)))
+           (when-let* ((err-response (llm-google--extract-error element)))
              (funcall err-receiver err-response))
            (if-let* ((response (llm-provider-chat-extract-result provider element))
                      (usage (llm-provider-extract-token-use provider element)))
@@ -397,8 +414,8 @@ which is necessary to properly set some paremeters."
 (defun llm-vertex--chat-url (provider &optional streaming)
   "Return the correct url to use for PROVIDER.
 If STREAMING is non-nil, use the URL for the streaming API."
-  (format "https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:%s"
-          llm-vertex-gcloud-region
+  (format "https://%s/v1/projects/%s/locations/%s/publishers/google/models/%s:%s"
+          (llm-vertex--domain)
           (llm-vertex-project provider)
           llm-vertex-gcloud-region
           (llm-vertex-chat-model provider)
