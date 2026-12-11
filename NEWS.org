@@ -1,3 +1,5 @@
+* Version 0.34.3
+- Make the GitHub Models provider obsolete, since GitHub retired GitHub Models
 * Version 0.34.2
 - Support Gemini decision models
 - Fix model recognition issues, by [[https://github.com/Tekki][Tekki]]

@@ -22,6 +22,9 @@
 ;;; Commentary:
 ;; This file implements the llm functionality defined in llm.el,
 ;; for the GitHub Models platform.
+;;
+;; GitHub retired GitHub Models on 2026-08-09, so this provider no
+;; longer works and is obsolete.
 
 ;;; Code:
 
@@ -41,6 +44,13 @@
                                    (url "https://models.inference.ai.azure.com")
                                    &aux
                                    (key (llm-provider-utils--wrap-key raw-key))))))
+
+(make-obsolete 'make-llm-github
+               "GitHub retired GitHub Models on 2026-08-09." "0.34.3")
+
+(cl-defmethod llm-provider-request-prelude :before ((_ llm-github))
+  (lwarn 'llm-github :warning
+         "GitHub retired GitHub Models on 2026-08-09, so the GitHub provider no longer works"))
 
 (cl-defmethod llm-provider-chat-url ((provider llm-github))
   (format "%s/chat/completions" (llm-azure-url provider)))

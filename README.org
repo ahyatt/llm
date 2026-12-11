@@ -68,6 +68,8 @@ Microsoft Azure has an Open AI integration, although it doesn't support everythi
 - ~:chat-model~, the  chat model, which must be deployed in Azure.
 - ~embedding-model~, the embedding model which must be deployed in Azure. 
 ** GitHub Models
+GitHub retired GitHub Models on 2026-08-09 (see [[https://github.blog/changelog/2026-08-09-github-models-is-now-retired/][the announcement]]), so this provider no longer works and is obsolete.  The rest of this section describes how it used to be set up.
+
 GitHub now has its own platform for interacting with AI models.  For a list of models check the [[https://github.com/marketplace/models][marketplace]].  You can set it up with ~make-llm-github~, with the following parameters:
 - ~:key~, a GitHub token or an Azure AI production key.
 - ~:chat-model~, the chat model, which can be any of the ones you have access for (currently o1 is restricted).
