@@ -352,21 +352,23 @@
     (should-have-token-limit "unknown" 128000)))
 
 (ert-deftest llm-test-capabilities-openai-compatible ()
-  (should-not (member 'tool-use (llm-capabilities (make-llm-openai-compatible :chat-model "llama-3"))))
-  (should (member 'tool-use (llm-capabilities (make-llm-openai-compatible :chat-model "llama-3.1"))))
-  (should-not (member 'embeddings (llm-capabilities (make-llm-openai-compatible :chat-model "llama-3"))))
-  (should (member 'audio-input
-                  (llm-capabilities
-                   (make-llm-openai-compatible
-                    :chat-model "gemma-4-E4B-it-MLX-8bit"))))
-  (should (member 'audio-input
-                  (llm-capabilities
-                   (make-llm-openai-compatible
-                    :chat-model "gemma-4-12B-it-8bit"))))
-  (should-not (member 'audio-input
+  (dolist (func '(make-llm-openai-compatible make-llm-openai-responses-api-compatible))
+    (ert-info ((format "Testing %s" func))
+      (should-not (member 'tool-use (llm-capabilities (funcall func :chat-model "llama-3"))))
+      (should (member 'tool-use (llm-capabilities (funcall func :chat-model "llama-3.1"))))
+      (should-not (member 'embeddings (llm-capabilities (funcall func :chat-model "llama-3"))))
+      (should (member 'audio-input
                       (llm-capabilities
-                       (make-llm-openai-compatible
-                        :chat-model "gemma-4-26b-a4b-it-4bit")))))
+                       (funcall func
+                                :chat-model "gemma-4-E4B-it-MLX-8bit"))))
+      (should (member 'audio-input
+                      (llm-capabilities
+                       (funcall func
+                                :chat-model "gemma-4-12B-it-8bit"))))
+      (should-not (member 'audio-input
+                          (llm-capabilities
+                           (funcall func
+                                    :chat-model "gemma-4-26b-a4b-it-4bit")))))))
 
 (ert-deftest llm-test-openai-compatible-audio-input ()
   (let ((request

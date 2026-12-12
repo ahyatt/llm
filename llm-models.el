@@ -53,6 +53,11 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :context-length 1050000
     :regex "gpt-6\\.1-sol")
    (make-llm-model
+    :name "GPT-6.3 Astra" :symbol 'gpt-6-3-astra
+    :capabilities '(generation tool-use image-input json-response reasoning audio-input)
+    :context-length 1050000
+    :regex "gpt-6\\.3-astra")
+   (make-llm-model
     :name "GPT-6 Astra" :symbol 'gpt-6-astra
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
