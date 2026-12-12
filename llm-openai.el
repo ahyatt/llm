@@ -81,11 +81,31 @@ will use a reasonable default."
                          (key (llm-provider-utils--wrap-key raw-key)))))
   key model)
 
-(cl-defstruct (llm-openai-compatible
+(cl-defstruct (llm-openai-responses-api-compatible
                (:include llm-openai
                          (chat-model "unset")
                          (embedding-model "unset")
                          (decider nil))
+               (:constructor make-llm-openai-responses-api-compatible
+                             (&key default-chat-temperature
+                                   default-chat-max-tokens
+                                   default-chat-non-standard-params
+                                   ((:key raw-key))
+                                   (chat-model "unset")
+                                   (embedding-model "unset")
+                                   (decider nil)
+                                   url
+                                   &aux
+                                   (key (llm-provider-utils--wrap-key raw-key)))))
+  "A structure for other APIs that use the Open AI Response API.
+
+URL is the URL to use for the API, up to the command.  So, for example,
+if the API for chat is at https://api.example.com/v1/chat, then URL
+should be \"https://api.example.com/v1/\"."
+  url)
+
+(cl-defstruct (llm-openai-compatible
+               (:include llm-openai-responses-api-compatible)
                (:constructor make-llm-openai-compatible
                              (&key default-chat-temperature
                                    default-chat-max-tokens
@@ -97,13 +117,11 @@ will use a reasonable default."
                                    url
                                    &aux
                                    (key (llm-provider-utils--wrap-key raw-key)))))
-  "A structure for other APIs that use the Open AI's API.
+  "A structure for other APIs that use the Open AI's Chat Completions API.
 
-URL is the URL to use for the API, up to the command.  So, for
-example, if the API for chat is at
-https://api.example.com/v1/chat, then URL should be
-\"https://api.example.com/v1/\"."
-  url)
+URL is the URL to use for the API, up to the command.  So, for example,
+if the API for chat is at https://api.example.com/v1/chat, then URL
+should be \"https://api.example.com/v1/\".")
 
 (cl-defstruct (llm-openrouter
                (:include llm-openai-compatible
@@ -178,7 +196,7 @@ PROVIDER is the Open AI provider struct."
     (signal 'llm-provider-unconfigured
             '("To call Open AI API, add a key to the `llm-openai' provider"))))
 
-(cl-defmethod llm-openai--check-key ((_ llm-openai-compatible))
+(cl-defmethod llm-openai--check-key ((_ llm-openai-responses-api-compatible))
   ;; It isn't always the case that a key is needed for Open AI compatible APIs.
   )
 
@@ -229,10 +247,10 @@ PROVIDER is the Open AI provider struct."
 (cl-defmethod llm-provider-chat-url ((provider llm-openai-compatible))
   (llm-openai--url provider "chat/completions"))
 
-(cl-defmethod llm-openai--url ((provider llm-openai-compatible) command)
+(cl-defmethod llm-openai--url ((provider llm-openai-responses-api-compatible) command)
   "Return the URL for COMMAND for PROVIDER."
-  (concat (llm-openai-compatible-url provider)
-          (unless (string-suffix-p "/" (llm-openai-compatible-url provider))
+  (concat (llm-openai-responses-api-compatible-url provider)
+          (unless (string-suffix-p "/" (llm-openai-responses-api-compatible-url provider))
             "/") command))
 
 (defun llm-openai-extract-error (err-response)
@@ -478,14 +496,24 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
                                       (mapcar
                                        (lambda (part)
                                          (if (llm-media-p part)
-                                             (list :type "input_image"
-                                                   :image_url
-                                                   (concat
-                                                    "data:"
-                                                    (llm-media-mime-type part)
-                                                    ";base64,"
-                                                    (base64-encode-string
-                                                     (llm-media-data part) t)))
+                                             (let ((type (cond ((string-match "^image"
+                                                                              (llm-media-mime-type part))
+                                                                'image)
+                                                               ((string-match "^audio"
+                                                                              (llm-media-mime-type part))
+                                                                'audio)
+                                                               (t (error "Only audio and image mime types are accepted")))))
+                                               (list :type
+                                                     (cond ((eq type 'image) "input_image")
+                                                           ((eq type 'audio) "input_audio"))
+                                                     (cond ((eq type 'image) :image_url)
+                                                           ((eq type 'audio) :audio_url))
+                                                     (concat
+                                                      "data:"
+                                                      (llm-media-mime-type part)
+                                                      ";base64,"
+                                                      (base64-encode-string
+                                                       (llm-media-data part) t))))
                                            (list :type "input_text" :text part)))
                                        (llm-multipart-parts content))))
                                     (t content))))
@@ -918,7 +946,7 @@ STREAMING if non-nil, turn on response streaming."
   "Return the name of the provider."
   "Open AI")
 
-(cl-defmethod llm-name ((provider llm-openai-compatible))
+(cl-defmethod llm-name ((provider llm-openai-responses-api-compatible))
   "Return the name of the `llm-openai-compatible' PROVIDER."
   (or (when-let* ((model-id (llm-openai-primary-chat-model provider))
                   (model (llm-models-match model-id)))
@@ -933,14 +961,14 @@ STREAMING if non-nil, turn on response streaming."
    (append '(streaming embeddings tool-use streaming-tool-use json-response model-list)
            (when-let* ((model (llm-models-match (llm-openai-chat-model provider))))
              (seq-intersection (llm-model-capabilities model)
-                               '(image-input reasoning)))
+                               '(image-input audio-input reasoning)))
            (when (llm-openai-decider provider)
              (list 'decision)))))
 
-(cl-defmethod llm-capabilities ((provider llm-openai-compatible))
+(cl-defmethod llm-capabilities ((provider llm-openai-responses-api-compatible))
   (append '(streaming model-list)
-          (when (and (llm-openai-compatible-embedding-model provider)
-                     (not (equal "unset" (llm-openai-compatible-embedding-model provider))))
+          (when (and (llm-openai-responses-api-compatible-embedding-model provider)
+                     (not (equal "unset" (llm-openai-responses-api-compatible-embedding-model provider))))
             '(embeddings embeddings-batch))
 
           (when-let* ((model (llm-models-match (llm-openai-primary-chat-model provider))))
