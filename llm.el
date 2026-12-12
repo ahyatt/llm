@@ -72,7 +72,8 @@ See %s for the details on the restrictions on use." name tos)))
 
 Use of this directly is deprecated, instead use `llm-make-chat-prompt'."
   context examples interactions tools temperature max-tokens response-format
-  reasoning non-standard-params tool-options storage-kv)
+  reasoning non-standard-params tool-options
+  pre-request-hook storage-kv)
 
 (cl-defstruct llm-tool-options
   "Contains standarized options for tool use.
@@ -127,7 +128,7 @@ NAME is a human readable name of the function.
 DESCRIPTION is a human readable description of the function.
 
 ARGS is a list of plists, each plist having the keys `:name', `:type',
-`:description', and `:optional'.  `:type' is a string, and the same set
+`:description', and `:optional'.  `:type' is a symbol, and the same set
 of types as in `RESPONSE-FORMAT' arg in `llm-make-chat-prompt':
 `string', `integer', `boolean', `float', or `array'.  There can be an
 `:enum' field as well, with a vector of possible values.
@@ -420,7 +421,8 @@ vectors (if a list).  This is optional."
    :max-tokens max-tokens
    :response-format response-format
    :reasoning reasoning
-   :non-standard-params non-standard-params))
+   :non-standard-params non-standard-params
+   :storage-kv (make-hash-table :test 'equal)))
 
 (defun llm-chat-prompt-append-response (prompt response &optional role)
   "Append a new RESPONSE to PROMPT, to continue a conversation.
@@ -472,10 +474,13 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
     (llm--warn-on-nonfree (llm-name provider) info)))
 
 (cl-defmethod llm-chat :around (provider prompt &optional _)
-  "Log the input to llm-chat."
+  "Log the input to llm-chat and execute hooks."
   (llm--log 'api-send :provider provider :prompt prompt)
   ;; We set the debug flag to nil around the next-method so that we don't log
   ;; twice.
+  (mapc (lambda (hook)
+          (funcall hook prompt))
+        (llm-chat-prompt-pre-request-hook prompt))
   (let* ((llm-log-orig llm-log)
          (llm-log nil)
          (result (cl-call-next-method))

@@ -1,4 +1,26 @@
-;; -*- lexical-binding: t; -*-
+;;; llm-context.el --- Optional context manipulation for promps -*- lexical-binding: t; package-lint-main-file: "llm.el" -*-
+
+;; Copyright (c) 2026  Free Software Foundation, Inc.
+
+;; This program is free software; you can redistribute it and/or
+;; modify it under the terms of the GNU General Public License as
+;; published by the Free Software Foundation; either version 3 of the
+;; License, or (at your option) any later version.
+;;
+;; This program is distributed in the hope that it will be useful, but
+;; WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+;; General Public License for more details.
+;;
+;; You should have received a copy of the GNU General Public License
+;; along with GNU Emacs.  If not, see <http://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; This file provides ways to change the context of a prompt in a systematic
+;; way.
+
+;;; Code:
 
 (defconst llm-context-max-result-size
   500
@@ -12,49 +34,62 @@
 (defun llm-context-shorten-result (tool-result max-result-size)
   "Return a cons of ID and full result, and shorten TOOL-RESULT.
 
+Only run for tool results that have not been shortened yet.
+
 MAX-RESULT-SIZE is the largest we want this result to be at the end."
   (let* ((id (llm-context-result-id tool-result))
          (result (llm-chat-prompt-tool-result-result tool-result))
-         (intro (format "This result is %d chars long and has been truncated with full content stored in context ID `%s'."
+         (intro (format "This result is %d chars long and has been truncated with full content stored in context ID '%s'."
                         (length result) id)))
     (setf (llm-chat-prompt-tool-result-result tool-result)
-          (concat intro "\n" (substring result 0 (- max-result-size intro 3))
-                  "…"))
+          (concat intro "\n" (substring result 0 max-result-size) "…"))
     (cons id result)))
 
 (defun llm-context-key (id)
   "Return the key for the prompt KV store."
-  (format "context %s" (car to-store)))
+  (format "context %s" id))
 
 (defun llm-context-shorten (prompt max-result-size)
-  "Make PROMPT use shorten and make available long tool results.
+  "Make PROMPT shorten and make available long tool results.
 
-Leaves the last set of tool results intact.
+Leaves the last interaction intact, so full tool results can be sent
+back.
 
 Make sure every tool-result longer than MAX-RESULT-SIZE is turned into a
 stored value."
+
+  (unless (llm-chat-prompt-storage-kv prompt)
+    (setf (llm-chat-prompt-storage-kv prompt)
+          (make-hash-table :test 'equal)))
 
   (cl-loop for interaction in (butlast (llm-chat-prompt-interactions prompt))
            do
            (cl-loop for tool-result in (llm-chat-prompt-interaction-tool-results interaction)
                     do
-                    (if (> (length (llm-chat-prompt-tool-result-result tool-result))
-                           max-result-size)
+                    (if (and
+                         (stringp (llm-chat-prompt-tool-result-result tool-result))
+                         (> (length (llm-chat-prompt-tool-result-result tool-result))
+                            max-result-size)
+                         (not (gethash (llm-context-key (llm-context-result-id tool-result))
+                                       (llm-chat-prompt-storage-kv prompt))))
                         (let ((to-store (llm-context-shorten-result tool-result max-result-size)))
                           (puthash (llm-context-key (car to-store))
                                    (cdr to-store)
                                    (llm-chat-prompt-storage-kv prompt)))
                       tool-result))))
 
-(defun llm-context-shorten-hook (prompt)
+(defun llm-context-install-shortening (prompt &optional max-result-size)
   "Hook to run to make PROMPT have shortened result, with a retrieval tool."
   (setf (llm-chat-prompt-tools prompt)
         (seq-uniq (cons (llm-context-retrieve-tool prompt)
                         (llm-chat-prompt-tools prompt))
                   (lambda (a b)
-                    (equal (plist-get a :name)
-                           (plist-get b :name)))))
-  (llm-context-shorten prompt llm-context-max-result-size))
+                    (equal (llm-tool-name a)
+                           (llm-tool-name b)))))
+  (setf (llm-chat-prompt-pre-request-hook prompt)
+        (cons (lambda (prompt)
+                (llm-context-shorten prompt (or max-result-size llm-context-max-result-size)))
+              (llm-chat-prompt-pre-request-hook prompt))))
 
 (defun llm-context-retrieve-tool (prompt)
   "Make the LLM context retrieval tool using PROMPT for storage."
@@ -66,3 +101,8 @@ stored value."
    :description "Retrieve the full text of a truncated tool result with an ID."
    :args '((:name "id" :type string :description "Identifier taken from a truncated context."))
    :async nil))
+
+
+(provide 'llm-context)
+
+;;; llm-context.el ends here
