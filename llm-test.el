@@ -97,21 +97,24 @@
         (t json-obj)))
 
 (ert-deftest llm-test-provider-key-not-printed ()
-  (let* ((secret "llm-test-secret")
-         (provider (make-llm-openai-compatible
-                    :url "http://127.0.0.1:8000/v1"
-                    :chat-model "model"
-                    :key secret))
-         (printed (prin1-to-string provider))
-         (key (llm-openai-compatible-key provider)))
-    (should (functionp key))
-    (should (symbolp key))
-    (should (equal secret (funcall key)))
-    (should-not (string-match-p (regexp-quote secret) printed))
-    (should-not (string-match-p (regexp-quote secret)
-                                (prin1-to-string (symbol-function key))))
-    (should (equal `(("Authorization" . ,(format "Bearer %s" secret)))
-                   (llm-provider-headers provider)))))
+  (dolist (func '(make-llm-openai-compatible make-llm-openai-responses-api-compatible))
+    (ert-info ((format "Testing %s" func))
+      (let* ((secret "llm-test-secret")
+             (provider (funcall
+                        func
+                        :url "http://127.0.0.1:8000/v1"
+                        :chat-model "model"
+                        :key secret))
+             (printed (prin1-to-string provider))
+             (key (llm-openai-compatible-key provider)))
+        (should (functionp key))
+        (should (symbolp key))
+        (should (equal secret (funcall key)))
+        (should-not (string-match-p (regexp-quote secret) printed))
+        (should-not (string-match-p (regexp-quote secret)
+                                    (prin1-to-string (symbol-function key))))
+        (should (equal `(("Authorization" . ,(format "Bearer %s" secret)))
+                       (llm-provider-headers provider)))))))
 
 (defconst llm-test-chat-requests-to-responses
   `((:name "Simple request"
@@ -351,7 +354,19 @@
     (should-have-token-limit "gpt-5.2" 400000)
     (should-have-token-limit "unknown" 128000)))
 
-(ert-deftest llm-test-capabilities-openai-compatible ()
+(ert-deftest llm-test-url-various-compatible ()
+  (dolist (func '(make-llm-openai-compatible make-llm-openai-responses-api-compatible))
+    (ert-info ((format "Testing %s" func))
+      (should (equal "https://foo/embeddings"
+                     (llm-provider-embedding-url (funcall func :url "https://foo"))))))
+  (should (equal "https://foo/responses"
+                 (llm-provider-chat-url (make-llm-openai-responses-api-compatible
+                                         :url "https://foo"))))
+  (should (equal "https://foo/chat/completions"
+                 (llm-provider-chat-url (make-llm-openai-compatible
+                                         :url "https://foo")))))
+
+(ert-deftest llm-test-capabilities-openai-various-compatible ()
   (dolist (func '(make-llm-openai-compatible make-llm-openai-responses-api-compatible))
     (ert-info ((format "Testing %s" func))
       (should-not (member 'tool-use (llm-capabilities (funcall func :chat-model "llama-3"))))
@@ -389,6 +404,25 @@
                (:type "input_audio"
                       :input_audio
                       (:data "YXVkaW8gZGF0YQ==" :format "wav"))])]))))
+
+(ert-deftest llm-test-openai-responses-api-compatible-audio-input ()
+  (let ((request
+          (llm-provider-chat-request
+           (make-llm-openai-responses-api-compatible :chat-model "model")
+           (llm-make-chat-prompt
+            (llm-make-multipart
+             "Transcribe this."
+             (make-llm-media :mime-type "audio/wav"
+                             :data "audio data")))
+           nil)))
+    (should
+     (equal
+      (plist-get request :input)
+      [(:role "user"
+              :content
+              [(:type "input_text" :text "Transcribe this.")
+               (:type "input_audio"
+                      :audio_url "data:audio/wav;base64,YXVkaW8gZGF0YQ==")])]))))
 
 (ert-deftest llm-test-openai-compatible-rejects-unsupported-audio-input ()
   (should-error

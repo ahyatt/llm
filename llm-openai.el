@@ -502,7 +502,7 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
                                                                ((string-match "^audio"
                                                                               (llm-media-mime-type part))
                                                                 'audio)
-                                                               (t (error "Only audio and image mime types are accepted")))))
+                                                               (t (signal 'llm-not-supported (list "Only audio and image mime types are accepted"))))))
                                                (list :type
                                                      (cond ((eq type 'image) "input_image")
                                                            ((eq type 'audio) "input_audio"))
