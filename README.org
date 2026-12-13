@@ -57,6 +57,8 @@ There are many Open AI compatible APIs and proxies of Open AI.  You can set up o
 1) ~:url~, the URL of leading up to the command ("embeddings" or "chat/completions").  So, for example, "https://api.openai.com/v1/" is the URL to use Open AI (although if you wanted to do that, just use ~make-llm-openai~ instead).
 2) ~:chat-model~:  The chat model that is supported by the provider.  Some providers don't need a model to be set, but still require it in the API, so we default to "unset".
 3) ~:embedding-model~: An embedding model name that is supported by the provider.  This is also defaulted to "unset".
+** Open AI Response API Compatible
+Open AI's preferred API is the newer Responses API.  Some APIs are compatible with this version of the Open AI API.  You can set it up just like the Open AI Compatible one, with =make-llm-openai-responses-api-compatible= method.
 ** OpenRouter
 [[https://openrouter.ai/][OpenRouter]] is a popular router for different models with an Open AI compatible API.  This is defined in the =llm-openai= module.  Configure it with the following parameters:
 1) ~:chat-model~:  The chat model, or list of chat models, prefixed by provider. If this is a list, it will enable OpenRouter's ability to do fallbacks.
