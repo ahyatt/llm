@@ -106,7 +106,7 @@
                         :chat-model "model"
                         :key secret))
              (printed (prin1-to-string provider))
-             (key (llm-openai-compatible-key provider)))
+             (key (llm-openai-responses-api-compatible-key provider)))
         (should (functionp key))
         (should (symbolp key))
         (should (equal secret (funcall key)))
