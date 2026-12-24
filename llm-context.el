@@ -1,4 +1,4 @@
-;;; llm-context.el --- Optional context manipulation for promps -*- lexical-binding: t; package-lint-main-file: "llm.el" -*-
+;;; llm-context.el --- Optional context manipulation for prompts -*- lexical-binding: t; package-lint-main-file: "llm.el" -*-
 
 ;; Copyright (c) 2026  Free Software Foundation, Inc.
 
@@ -22,6 +22,10 @@
 
 ;;; Code:
 
+(require 'llm)
+(require 'cl-lib)
+(require 'seq)
+
 (defconst llm-context-max-result-size
   500
   "Size, in characters, of the part of tool call results we keep.
@@ -44,9 +48,13 @@ MAX-RESULT-SIZE is the largest we want this result to be at the end."
   (let* ((id (llm-context-result-id tool-result))
          (result (llm-chat-prompt-tool-result-result tool-result))
          (intro (format "This result is %d chars long and has been truncated with full content stored in context ID '%s'."
-                        (length result) id)))
+                        (length result) id))
+         ;; Room to grow, hopefully positive (2 is due to adding a newline and ellipses)
+         (room (- max-result-size (length intro) 2)))
+    (when (<= room 0)
+      (signal 'llm-error (list "Max result size is too small to store context ID and message" max-result-size)))
     (setf (llm-chat-prompt-tool-result-result tool-result)
-          (concat intro "\n" (substring result 0 max-result-size) "…"))
+          (concat intro "\n" (substring result 0 room) "…"))
     (cons id result)))
 
 (defun llm-context-key (id)
@@ -73,7 +81,7 @@ stored value."
                     (if (and
                          (stringp (llm-chat-prompt-tool-result-result tool-result))
                          (> (length (llm-chat-prompt-tool-result-result tool-result))
-                            max-results-size)
+                            max-result-size)
                          (not (gethash (llm-context-key (llm-context-result-id tool-result))
                                        (llm-chat-prompt-storage-kv prompt))))
                         (let ((to-store (llm-context-shorten-result tool-result max-result-size)))
@@ -98,9 +106,12 @@ stored value."
 (defun llm-context-retrieve-tool (prompt)
   "Make the LLM context retrieval tool using PROMPT for storage."
   (make-llm-tool
-   :function (lambda (id) (or (gethash (llm-context-key id)
-                                       (llm-chat-prompt-storage-kv prompt))
-                              "Incorrect ID; nothing found."))
+   :function (lambda (id)
+               (if (llm-chat-prompt-storage-kv prompt)
+                   (or (gethash (llm-context-key id)
+                                (llm-chat-prompt-storage-kv prompt))
+                       "Incorrect ID; nothing found.")
+                 "Nothing currently stored for this prompt."))
    :name "retrieve_tool_result"
    :description "Retrieve the full text of a truncated tool result with an ID."
    :args '((:name "id" :type string :description "Identifier taken from a truncated context."))

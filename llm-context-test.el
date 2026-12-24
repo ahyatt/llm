@@ -18,6 +18,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'llm-context)
 
 (ert-deftest llm-context-key ()
   ;; What's important is that this key is unique and stable.
@@ -45,13 +46,14 @@
                  :tool-name "foo"
                  :call-id "id"
                  :result "This is a long result that should be shortened.")))
-    (should (equal (llm-context-shorten-result result 10)
+    (should (equal (llm-context-shorten-result result 108)
                    (cons "id"
                          "This is a long result that should be shortened.")))
     (should (equal result
                    (make-llm-chat-prompt-tool-result
                     :tool-name "foo"
                     :call-id "id"
-                    :result "This result is 47 chars long and has been truncated with full content stored in context ID 'id'.\nThis is a …")))))
+                    :result "This result is 47 chars long and has been truncated with full content stored in context ID 'id'.\nThis is a …")))
+    (should-error (llm-context-shorten-result result 10))))
 
-(ert-deftest )
+;;; llm-context-test.el ends here

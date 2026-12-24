@@ -591,5 +591,11 @@ So, to illustrate with this example, here's how the prompt will be filled:
 
   As you can see in the examples, the variable values are passed in with matching keys.
 
+** Hooks and session managements
+=llm= contains a single hook from which you can configure behaviors.
+
+- ~llm-pre-request-hook~: part of ~llm-chat-prompt~.  This contains a list of functions, each taking the prompt, that will run before every request.  Frequently, storage across chat requests is useful, and for that purpose the ~llm-chat-prompt~ contains a ~storage-kv~, a hashtable that stores arbitrary data.
+  
+The =llm-context= module contains functions for handling context, demonstrating the use of this.  It currently has the method ~llm-context-install-shortening~, which takes a =prompt= and an optional =max-result-size=.  This will add to the pre-request hook a function that will shorten all but the last tool results, and add a tool so that the original results can be returned if the model needs its.
 * Contributions
 If you are interested in creating a provider, please send a pull request, or open a bug.  This library is part of GNU ELPA, so any major provider that we include in this module needs to be written by someone with FSF papers.  However, you can always write a module and put it on a different package archive, such as MELPA.
