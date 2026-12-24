@@ -24,7 +24,11 @@
 
 (defconst llm-context-max-result-size
   500
-  "Size, in characters, of the part of tool call results we keep.")
+  "Size, in characters, of the part of tool call results we keep.
+
+This should be well above 100 characters, since we substitute the full
+result with a message that includes the ID of the full result, which is
+about 100 characters, so it has to be worth it to shorten.")
 
 (defun llm-context-result-id (tool-result)
   "Return a unique ID for `TOOL-RESULT' based on the values."
@@ -69,7 +73,7 @@ stored value."
                     (if (and
                          (stringp (llm-chat-prompt-tool-result-result tool-result))
                          (> (length (llm-chat-prompt-tool-result-result tool-result))
-                            max-result-size)
+                            max-results-size)
                          (not (gethash (llm-context-key (llm-context-result-id tool-result))
                                        (llm-chat-prompt-storage-kv prompt))))
                         (let ((to-store (llm-context-shorten-result tool-result max-result-size)))
