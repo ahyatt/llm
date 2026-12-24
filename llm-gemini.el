@@ -38,7 +38,7 @@
 (cl-defstruct (llm-gemini-decide
                (:include llm-typesafe-compatible)
                (:constructor make-llm-gemini-decide
-                             (&key (model "gemini-decision-1")
+                             (&key (model "gemini-decision-2")
                                    ((:key raw-key))
                                    &aux
                                    (key (llm-provider-utils--wrap-key raw-key))
