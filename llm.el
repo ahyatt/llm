@@ -476,7 +476,9 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
           '("LLM provider was nil.  Please set the provider in the application you are using")))
 
 (defun llm--chat-prelude (provider prompt)
-  "Issue a warning if the LLM is non-free, and run pre-request hooks."
+  "Issue a warning if the LLM is non-free, and run pre-request hooks.
+
+PROVIDER is the LLM provider, and PROMPT is the prompt being sent to it."
   (when-let* ((info (llm-nonfree-message-info provider)))
     (llm--warn-on-nonfree (llm-name provider) info))
   (when (and provider (llm-chat-prompt-p prompt))

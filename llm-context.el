@@ -64,7 +64,7 @@ MAX-RESULT-SIZE is the largest we want this result to be at the end."
     result))
 
 (defun llm-context-key (id)
-  "Return the key for the prompt KV store."
+  "Return the key representing ID the prompt KV store."
   (format "context %s" id))
 
 (defun llm-context-shorten (prompt max-result-size untouched-count)
