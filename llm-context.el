@@ -70,14 +70,10 @@ MAX-RESULT-SIZE is the largest we want this result to be at the end."
 (defun llm-context-shorten (prompt max-result-size untouched-count)
   "Make PROMPT shorten and make available long tool results.
 
-Leaves the last interaction intact, so full tool results can be sent
-back.
-
-Make sure every tool-result longer than MAX-RESULT-SIZE is turned into a
-stored value.
+Make sure every tool-result that could be shortened and is longer than
+MAX-RESULT-SIZE is turned into a stored value.
 
 Leave UNTOUCHED-COUNT interactions unshortened at the end."
-
   (unless (llm-chat-prompt-storage-kv prompt)
     (setf (llm-chat-prompt-storage-kv prompt)
           (make-hash-table :test 'equal)))

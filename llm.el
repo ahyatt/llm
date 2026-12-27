@@ -467,6 +467,19 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
   (ignore provider prompt multi-output)
   (signal 'not-implemented nil))
 
+(defmacro llm-chat--once (prompt actionsym &rest body)
+  "Execute an action if it has not been executed before for the given run.
+
+This tests against the number of interactions in PROMPT and ACTIONSYM,
+forming them into a key that we test for."
+  (declare (indent 2) (debug t))
+  (let ((promptsym (gensym "prompt")))
+    `(let* ((,promptsym ,prompt)
+            (key (format "llm-once-%s-%d" ,actionsym (length (llm-chat-prompt-interactions ,promptsym)))))
+       (unless (gethash key (llm-chat-prompt-storage-kv ,promptsym))
+         ,@body
+         (puthash key t (llm-chat-prompt-storage-kv ,promptsym))))))
+
 (cl-defmethod llm-chat ((_ (eql nil)) _ &optional _)
   "Catch trivial configuration mistake."
   (signal 'llm-provider-unconfigured
@@ -474,13 +487,14 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
 
 (cl-defmethod llm-chat :before (provider prompt &optional _)
   "Issue a warning if the LLM is non-free, and run pre-request hooks."
-  (when-let* ((info (llm-nonfree-message-info provider)))
-    (llm--warn-on-nonfree (llm-name provider) info))
-  (when (and provider (llm-chat-prompt-p prompt))
-    (mapc (lambda (hook)
-            (funcall hook prompt))
-          (llm-chat-prompt-pre-request-hook prompt))
-    (llm--log 'api-send :provider provider :prompt prompt)))
+  (llm-chat--once prompt 'setup
+    (when-let* ((info (llm-nonfree-message-info provider)))
+      (llm--warn-on-nonfree (llm-name provider) info))
+    (when (and provider (llm-chat-prompt-p prompt))
+      (mapc (lambda (hook)
+              (funcall hook prompt))
+            (llm-chat-prompt-pre-request-hook prompt))
+      (llm--log 'api-send :provider provider :prompt prompt))))
 
 (cl-defmethod llm-chat :around (provider _ &optional _)
   "Log the input to llm-chat and execute hooks."
@@ -488,9 +502,6 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
     (when (stringp result)
       (llm--log 'api-receive :provider provider :msg result))
     result))
-
-(defvar llm--in-streaming-fallback nil
-  "Set to non-nil to indicate that we're in the streaming fallback.")
 
 (cl-defgeneric llm-chat-async (provider prompt response-callback error-callback &optional multi-output)
   "Call RESPONSE-CALLBACK with a response to PROMPT from PROVIDER.
@@ -522,25 +533,25 @@ be passed to `llm-cancel-request'."
   ;;
   ;; We use `apply' here in case `llm-chat-streaming' is older and doesn't
   ;; support the multi-output argument.
-  (let ((llm--in-streaming-fallback t))
-    (apply #'llm-chat-streaming
-           provider prompt
-           ;; Do nothing on partial callback
-           nil
-           (lambda (text)
-             (funcall response-callback text))
-           (lambda (err msg) (funcall error-callback err msg))
-           multi-output)))
+  (apply #'llm-chat-streaming
+         provider prompt
+         ;; Do nothing on partial callback
+         nil
+         (lambda (text)
+           (funcall response-callback text))
+         (lambda (err msg) (funcall error-callback err msg))
+         multi-output))
 
 (cl-defmethod llm-chat-async :before (provider prompt _ _ &optional _)
   "Issue a warning if the LLM is non-free, and run pre-request hooks."
-  (when-let* ((info (llm-nonfree-message-info provider)))
-    (llm--warn-on-nonfree (llm-name provider) info))
-  (when (and provider (llm-chat-prompt-p prompt))
-    (mapc (lambda (hook)
-            (funcall hook prompt))
-          (llm-chat-prompt-pre-request-hook prompt))
-    (llm--log 'api-send :provider provider :prompt prompt)))
+  (llm-chat--once prompt 'setup
+    (when-let* ((info (llm-nonfree-message-info provider)))
+      (llm--warn-on-nonfree (llm-name provider) info))
+    (when (and provider (llm-chat-prompt-p prompt))
+      (mapc (lambda (hook)
+              (funcall hook prompt))
+            (llm-chat-prompt-pre-request-hook prompt))
+      (llm--log 'api-send :provider provider :prompt prompt))))
 
 (cl-defmethod llm-chat-async :around (provider prompt response-callback error-callback &optional multi-output)
   "Log the input to llm-chat-async."
@@ -603,7 +614,7 @@ be passed to `llm-cancel-request'."
 
 (cl-defmethod llm-chat-streaming :before (provider prompt _ _ _ &optional _)
   "Issue a warning if the LLM is non-free and run pre-request hooks."
-  (unless llm--in-streaming-fallback
+  (llm-chat--once prompt 'setup
     (when-let* ((info (llm-nonfree-message-info provider)))
       (llm--warn-on-nonfree (llm-name provider) info))
     (when (and provider (llm-chat-prompt-p prompt))

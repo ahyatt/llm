@@ -33,13 +33,66 @@
                  :call-id "id"
                  :result "This is a long result that should be shortened.")))
     (should (equal (llm-context-shorten-result result 192 1)
-                   (cons "id"
-                         "This is a long result that should be shortened.")))
+                   "This is a long result that should be shortened."))
     (should (equal result
                    (make-llm-chat-prompt-tool-result
                     :tool-name "foo"
                     :call-id "id"
-                    :result "This result is 47 chars long and has been truncated with full content stored in context ID '1'.\nThis is a …")))
+                    :result "Historical tool call result is 47 chars long and has been truncated.  You have seen this and processed this output already, but you can retrieve it by ID '1' if needed again.\nThis is a long r…")))
     (should-error (llm-context-shorten-result result 10))))
+
+(ert-deftest llm-context-shorten ()
+  (let ((prompt (llm-make-chat-prompt "Test")))
+    (ert-info ("Shortening with just one interaction should be a no-op")
+      (llm-context-shorten prompt 500 3)
+      (should (equal 1 (length (llm-chat-prompt-interactions prompt))))
+      (should (equal (llm-chat-prompt-interaction-content
+                      (car (llm-chat-prompt-interactions prompt)))
+                     "Test")))
+    (ert-info ("Shortening should happen but leave the last few interactions intact")
+      (setf (llm-chat-prompt-interactions prompt)
+            (append
+             (llm-chat-prompt-interactions prompt)
+             (list (make-llm-chat-prompt-interaction
+                    :role 'user
+                    :tool-results
+                    (list
+                     (make-llm-chat-prompt-tool-result
+                      :result (make-string 1000 ?A))))
+                   (make-llm-chat-prompt-interaction
+                    :role 'user
+                    :tool-results
+                    (list
+                     (make-llm-chat-prompt-tool-result
+                      :result (make-string 1000 ?B))))
+                   (make-llm-chat-prompt-interaction
+                    :role 'user
+                    :tool-results
+                    (list
+                     (make-llm-chat-prompt-tool-result
+                      :result (make-string 1000 ?C))))
+                   (make-llm-chat-prompt-interaction
+                    :role 'user
+                    :tool-results
+                    (list
+                     (make-llm-chat-prompt-tool-result
+                      :result (make-string 1000 ?D)))))))
+      (llm-context-shorten prompt 500 3)
+      (ert-info ("The first tool result should be shortened")
+        (should (< (length (llm-chat-prompt-tool-result-result
+                            (car (llm-chat-prompt-interaction-tool-results
+                                  (nth 1 (llm-chat-prompt-interactions prompt)))))) 1000)))
+      (cl-loop for i from 2 upto 4
+               do
+               (let ((result (llm-chat-prompt-tool-result-result
+                              (car (llm-chat-prompt-interaction-tool-results
+                                    (nth i (llm-chat-prompt-interactions prompt)))))))
+                 (ert-info ((format "Interaction %d (%s) should be intact" i result))
+                   (should (= (length result)
+                              1000))))))
+    (ert-info ("Shortened contents are retrievable")
+      (should (= (length (gethash (llm-context-key "0")
+                                  (llm-chat-prompt-storage-kv prompt)))
+                 1000)))))
 
 ;;; llm-context-test.el ends here
