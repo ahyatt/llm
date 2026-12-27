@@ -39,7 +39,7 @@
                     :tool-name "foo"
                     :call-id "id"
                     :result "Historical tool call result is 47 chars long and has been truncated.  You have seen this and processed this output already, but you can retrieve it by ID '1' if needed again.\nThis is a long r…")))
-    (should-error (llm-context-shorten-result result 10))))
+    (should-error (llm-context-shorten-result result 10 2))))
 
 (ert-deftest llm-context-shorten ()
   (let ((prompt (llm-make-chat-prompt "Test")))
