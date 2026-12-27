@@ -482,7 +482,7 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
           (llm-chat-prompt-pre-request-hook prompt))
     (llm--log 'api-send :provider provider :prompt prompt)))
 
-(cl-defmethod llm-chat :around (provider prompt &optional _)
+(cl-defmethod llm-chat :around (provider _ &optional _)
   "Log the input to llm-chat and execute hooks."
   (let ((result (cl-call-next-method)))
     (when (stringp result)
