@@ -1,7 +1,8 @@
 * Version 0.35.0
 - Add Open AI Responses API compatibility
 - Add Open AI Responses API audio handling
-- Added Open AI GPT 6.3 Astra
+- Added Open AI GPT 6.2 and 6.3 Astra, Claude 5.6 Opus and Sonnet
+- Fixed Claude model regexes to work for OpenRouter model names
 - Make the GitHub Models provider obsolete, since GitHub retired GitHub Models, by [[https://github.com/jedace07][Jed]].
 - Upgrade default Gemini decision model to Decision 2
 * Version 0.34.2
