@@ -466,7 +466,7 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
                        ('none "none")
                        ('light "low")
                        ('medium "medium")
-                       ('maximum "xhigh")
+                       ('maximum "high")
                        (_ (signal
                            'llm-not-supported
                            (list (format
@@ -482,7 +482,7 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
        ('none "none")
        ('light "low")
        ('medium "medium")
-       ('maximum "xhigh")
+       ('maximum "high")
        (_ (signal
            'llm-not-supported
            (list (format
@@ -726,31 +726,27 @@ STREAMING if non-nil, turn on response streaming."
                                         (aref (assoc-default 'choices response) 0)))))
 
 (cl-defmethod llm-provider-extract-reasoning ((_ llm-openai) response)
-  (let* ((output (assoc-default 'output response))
-         (reasoning (when output
-                      (seq-find
-                       (lambda (item) (equal (assoc-default 'type item) "reasoning"))
-                       output)))
-         (content (when reasoning
-                    (assoc-default 'content reasoning)))
-         (has-content-p (and (vectorp content) (> (length content) 0)))
-         (summary (when reasoning
-                    (assoc-default 'summary reasoning)))
-         (has-summary-p (and (vectorp summary) (> (length summary) 0))))
-    (when (or has-content-p has-summary-p)
-      (mapconcat #'identity
-                 (append
-                  (when has-content-p
-                    (cl-loop for item across content
-                             when (equal (assoc-default 'type item) "reasoning_text")
-                             collect (assoc-default 'text item)))
-                  (when has-summary-p
-                    ;; Append the summary.  We could prefer one over the other,
-                    ;; but it's hard to do this with streaming as well.
-                    (cl-loop for item across summary
-                             when (equal (assoc-default 'type item) "summary_text")
-                             collect (assoc-default 'text item))))
-                 " "))))
+  (when-let* ((output (assoc-default 'output response))
+              (reasoning (seq-filter
+                          (lambda (item) (equal (assoc-default 'type item) "reasoning"))
+                          output))
+              (reasoning-parts
+               (mapcan (lambda (reasoning-block)
+                         (let ((content (assoc-default 'content reasoning-block))
+                               (summary (assoc-default 'summary reasoning-block)))
+                           (append
+                            (when (and (vectorp content) (> (length content) 0))
+                              (cl-loop for item across content
+                                       when (equal (assoc-default 'type item) "reasoning_text")
+                                       collect (assoc-default 'text item)))
+                            (when (and (vectorp summary) (> (length summary) 0))
+                              ;; Append the summary.  We could prefer one over the other,
+                              ;; but it's hard to do this with streaming as well.
+                              (cl-loop for item across summary
+                                       when (equal (assoc-default 'type item) "summary_text")
+                                       collect (assoc-default 'text item))))))
+                       reasoning)))
+    (mapconcat #'identity reasoning-parts " ")))
 
 (cl-defmethod llm-provider-extract-for-multi-turn ((_ llm-openai) response)
   (when-let* ((reasoning (seq-find (lambda (item) (equal (assoc-default 'type item) "reasoning"))
