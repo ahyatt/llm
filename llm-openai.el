@@ -448,20 +448,12 @@ The Open AI models have inconsistent and confusing support pre-5.2, so
 we need to check for a model post 5.2 (if it supports reasoning at all)."
   (and (member 'reasoning (llm-capabilities provider))
        (let* ((model (llm-openai-primary-chat-model provider))
-              (gpt-p (string-match "^gpt" model))
-              (found-model (llm-models-match model))
               (major-minor (llm-openai--parse-version model)))
-         (or
-          ;; Is this another model from a compatible provider that supports
-          ;; reasoning?
-          (and (not gpt-p) found-model
-               (member 'reasoning (llm-model-capabilities found-model)))
-          ;; Older GPT models don't support reasoning on this API.
-          (and major-minor
-               (or (>= (car major-minor) 6)
-                   (and
-                    (>= (car major-minor) 5)
-                    (>= (cdr major-minor) 2))))))))
+         (or (not major-minor)
+             (>= (car major-minor) 6)
+             (and
+              (>= (car major-minor) 5)
+              (>= (cdr major-minor) 2))))))
 
 (cl-defmethod llm-openai--build-reasoning ((provider llm-openai) prompt)
   (when (llm-openai--supports-reasoning provider)
@@ -480,6 +472,22 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
                            (list (format
                                   "Unknown reasoning effort option: %s"
                                   (llm-chat-prompt-reasoning prompt))))))))))))
+
+(cl-defmethod llm-openai--build-reasoning ((provider llm-openai-compatible) prompt)
+  (when (and (llm-openai--supports-reasoning provider)
+             (llm-chat-prompt-reasoning prompt))
+    (list
+     :reasoning_effort
+     (pcase (llm-chat-prompt-reasoning prompt)
+       ('none "none")
+       ('light "low")
+       ('medium "medium")
+       ('maximum "xhigh")
+       (_ (signal
+           'llm-not-supported
+           (list (format
+                  "Unknown reasoning effort option: %s"
+                  (llm-chat-prompt-reasoning prompt)))))))))
 
 (defun llm-openai--responses-api-build-messages (prompt)
   "Build the :messages field based on interactions in PROMPT."
@@ -736,8 +744,9 @@ STREAMING if non-nil, turn on response streaming."
                     (cl-loop for item across content
                              when (equal (assoc-default 'type item) "reasoning_text")
                              collect (assoc-default 'text item)))
-                  ;; Prefer the full reasoning over the summary
-                  (unless has-content-p
+                  (when has-summary-p
+                    ;; Append the summary.  We could prefer one over the other,
+                    ;; but it's hard to do this with streaming as well.
                     (cl-loop for item across summary
                              when (equal (assoc-default 'type item) "summary_text")
                              collect (assoc-default 'text item))))
