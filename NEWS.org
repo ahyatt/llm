@@ -5,6 +5,7 @@
 - Fixed Claude model regexes to work for OpenRouter model names
 - Make the GitHub Models provider obsolete, since GitHub retired GitHub Models, by [[https://github.com/jedace07][Jed]].
 - Upgrade default Gemini decision model to Decision 2
+- Fixes for Open AI reasoning
 * Version 0.34.2
 - Support Gemini decision models
 - Fix model recognition issues, by [[https://github.com/Tekki][Tekki]]

@@ -437,9 +437,9 @@ FCS is a list of `llm-provider-utils-tool-use' structs."
 
 If it cannot be parsed, return nil.  Otherwise, return a cons of (MAJOR
 . MINOR)."
-  (when (string-match "gpt-\\([0-9]+\\)\\.\\([0-9]+\\)" model)
+  (when (string-match "gpt-\\([0-9]+\\)\\(?:\\.\\([0-9]+\\)\\)?" model)
     (cons (string-to-number (match-string 1 model))
-          (string-to-number (match-string 2 model)))))
+          (string-to-number (or (match-string 2 model) "0")))))
 
 (defun llm-openai--supports-reasoning (provider)
   "Return non-nil if PROVIDER supports reasoning effort.
@@ -449,25 +449,45 @@ we need to check for a model post 5.2 (if it supports reasoning at all)."
   (and (member 'reasoning (llm-capabilities provider))
        (let* ((model (llm-openai-primary-chat-model provider))
               (major-minor (llm-openai--parse-version model)))
-         (and major-minor
-              (or (>= (car major-minor) 6)
-                  (and
-                   (>= (car major-minor) 5)
-                   (>= (cdr major-minor) 2)))))))
+         (or (not major-minor)
+             (>= (car major-minor) 6)
+             (and
+              (>= (car major-minor) 5)
+              (>= (cdr major-minor) 2))))))
 
 (cl-defmethod llm-openai--build-reasoning ((provider llm-openai) prompt)
-  (when (and (llm-openai--supports-reasoning provider) (llm-chat-prompt-reasoning prompt))
+  (when (llm-openai--supports-reasoning provider)
     (list :reasoning
-          (list :summary "auto"
-                :effort
-                (pcase (llm-chat-prompt-reasoning prompt)
-                  ('none "none")
-                  ('light "low")
-                  ('medium "medium")
-                  ('maximum "xhigh")
-                  (_ (signal 'llm-not-supported
-                             (list (format "Unknown reasoning effort option: %s"
-                                           (llm-chat-prompt-reasoning prompt))))))))))
+          (append '(:summary "auto")
+                  (when (llm-chat-prompt-reasoning prompt)
+                    (list
+                     :effort
+                     (pcase (llm-chat-prompt-reasoning prompt)
+                       ('none "none")
+                       ('light "low")
+                       ('medium "medium")
+                       ('maximum "high")
+                       (_ (signal
+                           'llm-not-supported
+                           (list (format
+                                  "Unknown reasoning effort option: %s"
+                                  (llm-chat-prompt-reasoning prompt))))))))))))
+
+(cl-defmethod llm-openai--build-reasoning ((provider llm-openai-compatible) prompt)
+  (when (and (llm-openai--supports-reasoning provider)
+             (llm-chat-prompt-reasoning prompt))
+    (list
+     :reasoning_effort
+     (pcase (llm-chat-prompt-reasoning prompt)
+       ('none "none")
+       ('light "low")
+       ('medium "medium")
+       ('maximum "high")
+       (_ (signal
+           'llm-not-supported
+           (list (format
+                  "Unknown reasoning effort option: %s"
+                  (llm-chat-prompt-reasoning prompt)))))))))
 
 (defun llm-openai--responses-api-build-messages (prompt)
   "Build the :messages field based on interactions in PROMPT."
@@ -623,7 +643,7 @@ STREAMING if non-nil, turn on response streaming."
                (list :instructions instructions)))
            (list :store :false)
            (list :stream (if streaming t :false))
-           '(:include ["reasoning.encrypted_content"])))
+           (list :include ["reasoning.encrypted_content"])))
 
     ;; Merge non-standard params
     (setq request-plist (llm-provider-merge-non-standard-params non-standard-params request-plist))
@@ -707,14 +727,26 @@ STREAMING if non-nil, turn on response streaming."
 
 (cl-defmethod llm-provider-extract-reasoning ((_ llm-openai) response)
   (when-let* ((output (assoc-default 'output response))
-              (content (assoc-default 'summary
-                                      (seq-find (lambda (item) (equal (assoc-default 'type item) "reasoning"))
-                                                output))))
-    (mapconcat #'identity
-               (cl-loop for item across content
-                        when (equal (assoc-default 'type item) "summary_text")
-                        collect (assoc-default 'text item))
-               " ")))
+              (reasoning (seq-filter
+                          (lambda (item) (equal (assoc-default 'type item) "reasoning"))
+                          output))
+              (reasoning-parts
+               (mapcan (lambda (reasoning-block)
+                         (let ((content (assoc-default 'content reasoning-block))
+                               (summary (assoc-default 'summary reasoning-block)))
+                           (append
+                            (when (and (vectorp content) (> (length content) 0))
+                              (cl-loop for item across content
+                                       when (equal (assoc-default 'type item) "reasoning_text")
+                                       collect (assoc-default 'text item)))
+                            (when (and (vectorp summary) (> (length summary) 0))
+                              ;; Append the summary.  We could prefer one over the other,
+                              ;; but it's hard to do this with streaming as well.
+                              (cl-loop for item across summary
+                                       when (equal (assoc-default 'type item) "summary_text")
+                                       collect (assoc-default 'text item))))))
+                       reasoning)))
+    (mapconcat #'identity reasoning-parts " ")))
 
 (cl-defmethod llm-provider-extract-for-multi-turn ((_ llm-openai) response)
   (when-let* ((reasoning (seq-find (lambda (item) (equal (assoc-default 'type item) "reasoning"))
@@ -785,13 +817,19 @@ STREAMING if non-nil, turn on response streaming."
                          ;; now.
                          (when (= (assoc-default 'content_index delta-alist) 0)
                            (funcall receiver `(:text ,(assoc-default 'delta delta-alist)))))))
+                   (response.reasoning_text.delta
+                    .
+                    ,(lambda (event)
+                       (let* ((data (plz-event-source-event-data event))
+                              (delta-alist (json-parse-string data :object-type 'alist)))
+                         (when (> (length (assoc-default 'delta delta-alist)) 0)
+                           (funcall receiver `(:reasoning ,(assoc-default 'delta delta-alist)))))))
                    (response.reasoning_summary_text.delta
                     .
                     ,(lambda (event)
                        (let* ((data (plz-event-source-event-data event))
                               (delta-alist (json-parse-string data :object-type 'alist)))
-                         (when (and (= (assoc-default 'output_index delta-alist) 0)
-                                    (> (length (assoc-default 'delta delta-alist)) 0))
+                         (when (> (length (assoc-default 'delta delta-alist)) 0)
                            (funcall receiver `(:reasoning ,(assoc-default 'delta delta-alist)))))))
                    (response.output_item.done
                     .
