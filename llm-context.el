@@ -27,18 +27,21 @@
 (require 'seq)
 
 (defconst llm-context-max-result-size
-  1000
+  5000
   "Size, in characters, of the part of tool call results we keep.
 
 This should be well above 200 characters, since we substitute the full
 result with a message that includes the ID of the full result, so it has
-to be worth it to shorten.")
+to be worth it to shorten.  The default value was empirically chosen to
+be a value that compresses enough to be worth the complexity of
+shortening and the potential quality losses caused by tool calls.")
 
 (defconst llm-context-shorten-untouched-count
-  3
+  8
   "Number of interactions before we start shortening tool results.
 
-Counted from the last turn back.  This should be more than 1, otherwise
+Counted from the last turn back.  This should be more than 3 (which is
+enough to cover one actual tool use, result, and response), otherwise
 many models get confused when they see a tool result that is truncated
 recently, and want to untruncate it unnecessarily.  However, the higher
 this is, the worse caching will be, since we'll keeping less of the
