@@ -72,7 +72,8 @@ See %s for the details on the restrictions on use." name tos)))
 
 Use of this directly is deprecated, instead use `llm-make-chat-prompt'."
   context examples interactions tools temperature max-tokens response-format
-  reasoning non-standard-params tool-options)
+  reasoning non-standard-params tool-options
+  pre-request-hook storage-kv)
 
 (cl-defstruct llm-tool-options
   "Contains standarized options for tool use.
@@ -127,7 +128,7 @@ NAME is a human readable name of the function.
 DESCRIPTION is a human readable description of the function.
 
 ARGS is a list of plists, each plist having the keys `:name', `:type',
-`:description', and `:optional'.  `:type' is a string, and the same set
+`:description', and `:optional'.  `:type' is a symbol, and the same set
 of types as in `RESPONSE-FORMAT' arg in `llm-make-chat-prompt':
 `string', `integer', `boolean', `float', or `array'.  There can be an
 `:enum' field as well, with a vector of possible values.
@@ -309,7 +310,8 @@ instead."
 
 (cl-defun llm-make-chat-prompt (content &key context examples tools tool-options
                                         temperature max-tokens response-format
-                                        reasoning non-standard-params)
+                                        reasoning non-standard-params
+                                        pre-request-hook)
   "Create a `llm-chat-prompt' with CONTENT sent to the LLM provider.
 
 This is the most correct and easy way to create an
@@ -401,7 +403,10 @@ or may not know how to handle.  These are expected to be provider
 specific.  Don't use this if you want the prompt to be used amongst
 different providers, because it is likely to cause a request error.  The
 cars of the alist are strings and the cdrs can be strings, numbers or
-vectors (if a list).  This is optional."
+vectors (if a list).  This is optional.
+
+PRE-REQUEST-HOOK is a list of functions, each taking a prompt argument,
+that will be run before any chat request."
   (unless content
     (signal 'llm-invalid-argument '("CONTENT is required")))
   (when (and (listp content) (zerop (mod (length content) 2)))
@@ -420,7 +425,8 @@ vectors (if a list).  This is optional."
    :max-tokens max-tokens
    :response-format response-format
    :reasoning reasoning
-   :non-standard-params non-standard-params))
+   :non-standard-params non-standard-params
+   :pre-request-hook pre-request-hook))
 
 (defun llm-chat-prompt-append-response (prompt response &optional role)
   "Append a new RESPONSE to PROMPT, to continue a conversation.
@@ -461,28 +467,36 @@ LLM), `output-tokens' (the number of tokens in the output of the LLM),
   (ignore provider prompt multi-output)
   (signal 'not-implemented nil))
 
+(defvar llm--current-prompt nil
+  "The current prompt being processed by `llm-chat'.")
+
 (cl-defmethod llm-chat ((_ (eql nil)) _ &optional _)
   "Catch trivial configuration mistake."
   (signal 'llm-provider-unconfigured
           '("LLM provider was nil.  Please set the provider in the application you are using")))
 
-(cl-defmethod llm-chat :before (provider _ &optional _)
-  "Issue a warning if the LLM is non-free."
+(defun llm--chat-prelude (provider prompt)
+  "Issue a warning if the LLM is non-free, and run pre-request hooks.
+
+PROVIDER is the LLM provider, and PROMPT is the prompt being sent to it."
   (when-let* ((info (llm-nonfree-message-info provider)))
-    (llm--warn-on-nonfree (llm-name provider) info)))
+    (llm--warn-on-nonfree (llm-name provider) info))
+  (when (and provider (llm-chat-prompt-p prompt))
+    (mapc (lambda (hook)
+            (funcall hook prompt))
+          (llm-chat-prompt-pre-request-hook prompt))
+    (llm--log 'api-send :provider provider :prompt prompt)))
 
 (cl-defmethod llm-chat :around (provider prompt &optional _)
-  "Log the input to llm-chat."
-  (llm--log 'api-send :provider provider :prompt prompt)
-  ;; We set the debug flag to nil around the next-method so that we don't log
-  ;; twice.
-  (let* ((llm-log-orig llm-log)
-         (llm-log nil)
-         (result (cl-call-next-method))
-         (llm-log llm-log-orig))
-    (when (stringp result)
-      (llm--log 'api-receive :provider provider :msg result))
-    result))
+  "Log the input to llm-chat and execute hooks."
+  (if (and prompt (eq prompt llm--current-prompt))
+      (cl-call-next-method)
+    (llm--chat-prelude provider prompt)
+    (let* ((llm--current-prompt prompt)
+           (result (cl-call-next-method)))
+      (when (stringp result)
+        (llm--log 'api-receive :provider provider :msg result))
+      result)))
 
 (cl-defgeneric llm-chat-async (provider prompt response-callback error-callback &optional multi-output)
   "Call RESPONSE-CALLBACK with a response to PROMPT from PROVIDER.
@@ -510,7 +524,6 @@ This returns an object representing the async request, which can
 be passed to `llm-cancel-request'."
   ;; By default, you can turn a streaming call into an async call, so we can
   ;; fall back to streaming if async is not populated.
-  ;; However, first, we don't want to log twice, so let's delete the last log so that llm-chat-streaming will
   ;;
   ;; We use `apply' here in case `llm-chat-streaming' is older and doesn't
   ;; support the multi-output argument.
@@ -525,22 +538,24 @@ be passed to `llm-cancel-request'."
 
 (cl-defmethod llm-chat-async :around (provider prompt response-callback error-callback &optional multi-output)
   "Log the input to llm-chat-async."
-  (llm--log 'api-send :provider provider :prompt prompt)
-  (let* ((new-response-callback (lambda (response)
-                                  (llm--log 'api-receive :provider provider :msg response)
-                                  (let ((llm-log nil))
-                                    (funcall response-callback response))))
-         (new-error-callback (lambda (type err)
-                               (llm--log 'api-error :provider provider
-                                         :msg (format "Error type: %s, message: %s" type err))
-                               (let ((llm-log nil))
-                                 (funcall error-callback type err))))
-         (llm-log nil)
-         (result (cl-call-next-method provider prompt
-                                      new-response-callback
-                                      new-error-callback
-                                      multi-output)))
-    result))
+  (if (and prompt (eq prompt llm--current-prompt))
+      (cl-call-next-method)
+    (llm--chat-prelude provider prompt)
+    (let* ((llm--current-prompt prompt)
+           (new-response-callback (lambda (response)
+                                    (llm--log 'api-receive :provider provider :msg response)
+                                    (let ((llm--current-prompt nil))
+                                      (funcall response-callback response))))
+           (new-error-callback (lambda (type err)
+                                 (llm--log 'api-error :provider provider
+                                           :msg (format "Error type: %s, message: %s" type err))
+                                 (let ((llm--current-prompt nil))
+                                   (funcall error-callback type err))))
+           (result (cl-call-next-method provider prompt
+                                        new-response-callback
+                                        new-error-callback
+                                        multi-output)))
+      result)))
 
 (cl-defgeneric llm-chat-streaming (provider prompt partial-callback response-callback error-callback &optional multi-output)
   "Stream a response to PROMPT from PROVIDER.
@@ -584,29 +599,24 @@ be passed to `llm-cancel-request'."
   (signal 'llm-provider-unconfigured
           '("LLM provider was nil.  Please set the provider in the application you are using")))
 
-(cl-defmethod llm-chat-streaming :before (provider _ _ _ _ &optional _)
-  "Issue a warning if the LLM is non-free."
-  (when-let* ((info (llm-nonfree-message-info provider)))
-    (llm--warn-on-nonfree (llm-name provider) info)))
-
 (cl-defmethod llm-chat-streaming :around (provider prompt partial-callback response-callback error-callback &optional multi-output)
-  "Log the input to llm-chat-async."
-  (llm--log 'api-send :provider provider :prompt prompt)
-  ;; We need to wrap the callbacks before we set llm-log to nil.
-  (let* ((new-response-callback (lambda (response)
-                                  (llm--log 'api-receive :provider provider :msg response)
-                                  (let ((llm-log nil))
-                                    (funcall response-callback response))))
-         (new-error-callback (lambda (type err)
-                               (llm--log 'api-error :provider provider
-                                         :msg (format "Error type: %s, message: %s" type err))
-                               (let ((llm-log nil))
-                                 (funcall error-callback type err))))
-         (llm-log nil)
-         (result (cl-call-next-method provider prompt partial-callback
-                                      new-response-callback
-                                      new-error-callback multi-output)))
-    result))
+  (if (and prompt (eq prompt llm--current-prompt))
+      (cl-call-next-method)
+    (llm--chat-prelude provider prompt)
+    (let* ((llm--current-prompt prompt)
+           (new-response-callback (lambda (response)
+                                    (llm--log 'api-receive :provider provider :msg response)
+                                    (let ((llm--current-prompt nil))
+                                      (funcall response-callback response))))
+           (new-error-callback (lambda (type err)
+                                 (llm--log 'api-error :provider provider
+                                           :msg (format "Error type: %s, message: %s" type err))
+                                 (let ((llm--current-prompt nil))
+                                   (funcall error-callback type err))))
+           (result (cl-call-next-method provider prompt partial-callback
+                                        new-response-callback
+                                        new-error-callback multi-output)))
+      result)))
 
 (cl-defun llm-chat-streaming-to-point (provider prompt buffer point finish-callback
                                                 &key processor)
@@ -656,11 +666,6 @@ be passed to `llm-cancel-request'."
   "Catch trivial configuration mistake."
   (signal 'llm-provider-unconfigured
           '("LLM provider was nil.  Please set the provider in the application you are using")))
-
-(cl-defmethod llm-chat-async :before (provider _ _ _ &optional _)
-  "Issue a warning if the LLM is non-free."
-  (when-let* ((info (llm-nonfree-message-info provider)))
-    (llm--warn-on-nonfree (llm-name provider) info)))
 
 (cl-defgeneric llm-capabilities (provider)
   "Return a list of the capabilities of PROVIDER.
