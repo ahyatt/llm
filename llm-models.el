@@ -58,6 +58,11 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :context-length 1050000
     :regex "gpt-6\\.3-astra")
    (make-llm-model
+    :name "GPT-6.2 Astra" :symbol 'gpt-6-2-astra
+    :capabilities '(generation tool-use image-input json-response reasoning)
+    :context-length 1050000
+    :regex "gpt-6\\.2-astra")
+   (make-llm-model
     :name "GPT-6 Astra" :symbol 'gpt-6-astra
     :capabilities '(generation tool-use image-input json-response reasoning)
     :context-length 1050000
@@ -191,20 +196,30 @@ REGEX is a regular expression that can be used to identify the model, uniquely (
     :regex "text-embedding-ada-002")
    ;; https://docs.anthropic.com/en/docs/about-claude/models
    (make-llm-model
+    :name "Claude 5.6 Opus" :symbol 'claude-opus-5-6
+    :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
+    :context-length 1000000
+    :regex "claude-opus-5.6")
+   (make-llm-model
     :name "Claude 5.5 Opus" :symbol 'claude-opus-5-5
     :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
     :context-length 1000000
-    :regex "claude-opus-5-5")
+    :regex "claude-opus-5.5")
    (make-llm-model
     :name "Claude 5.5 Sonnet" :symbol 'claude-sonnet-5-5
     :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
     :context-length 1000000
-    :regex "claude-sonnet-5-5")
+    :regex "claude-sonnet-5.6")
+   (make-llm-model
+    :name "Claude 5.5 Sonnet" :symbol 'claude-sonnet-5-5
+    :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
+    :context-length 1000000
+    :regex "claude-sonnet-5.5")
    (make-llm-model
     :name "Claude 5.5 Haiku" :symbol 'claude-haiku-5-5
     :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
     :context-length 100000
-    :regex "claude-haiku-5-5")
+    :regex "claude-haiku-5.5")
    (make-llm-model
     :name "Claude 5 Fable" :symbol 'claude-5-fable
     :capabilities '(generation tool-use image-input pdf-input caching json-response reasoning)
